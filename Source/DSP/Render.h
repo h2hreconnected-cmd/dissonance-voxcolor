@@ -32,6 +32,26 @@ inline void demon(Buffer& out,const Paint& r,int rate,int lead){
         }
     }
 }
+inline void stuffer(Buffer& out,const Paint& r,int rate,int lead){
+    int n=r.b-r.a,pos=lead+r.a;
+    if(n<=0)return;
+    int division=r.v[1]<6?4:r.v[1]<12?8:r.v[1]<24?16:32;
+    int slice=jlimit(1,n,roundToInt(rate*60.0/jlimit(20.f,400.f,r.bpm)*4/division));
+    int repeats=jlimit(1,32,int(r.v[2]));
+    int gate=jlimit(1,slice,roundToInt(slice*r.v[4]*.01f));
+    int fade=jmin(gate/2,roundToInt(rate*r.v[5]*.001f));
+    Buffer source(2,n);for(int c=0;c<2;c++)source.copyFrom(c,0,out,c,pos,n);
+    for(int c=0;c<2;c++)for(int i=0;i<n;i++){
+        int step=i/slice,k=i%slice,base=(step/repeats)*repeats*slice;
+        int len=jmin(slice,n-base),idx=jmin(k,len-1);
+        if(r.reverse)idx=len-1-idx;
+        float env=k<gate?1.f:0.f;
+        if(fade>0&&k<gate)env=jlimit(0.f,1.f,float(jmin(k,gate-1-k))/fade);
+        float y=source.getSample(c,base+idx)*env*std::pow(1.f-r.v[3]*.01f,float(step%repeats));
+        float x=source.getSample(c,i);
+        out.setSample(c,pos+i,x+(y-x)*r.v[0]*.01f*edge(i,n,rate));
+    }
+}
 inline int tail(const Paint& r,int rate){
     return r.fx?0:int((r.v[2]+.001f*r.v[3])*rate);
 }
@@ -79,7 +99,8 @@ struct Render {
         if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
-            if(r.fx)demon(wet,r,rate,lead);
+            if(r.fx==2)stuffer(wet,r,rate,lead);
+            else if(r.fx==1)demon(wet,r,rate,lead);
             else backverb(wet,r,rate,lead);
         }
         peaks.resize(16384);
