@@ -64,6 +64,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     Image logo=ImageFileFormat::loadFrom(BinaryData::wordmark_png,BinaryData::wordmark_pngSize);
     std::map<String,std::unique_ptr<TextButton>> buttons;
     std::array<Slider,7> knobs;
+    std::array<Slider,3> master;
+    std::array<float,6> live{};
+    std::array<float,2> level{};
     bool miniDrag=false;
     int miniEdge=0,miniStart=0,miniPan=0;
     Rectangle<int> mini{40,455,1120,28};
@@ -104,6 +107,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     }
     void refresh(){
         auto& r=fx();
+        master[0].setValue(p.inputDb,dontSendNotification);master[1].setValue(p.masterMix,dontSendNotification);master[2].setValue(p.outputDb,dontSendNotification);
         for(int i=0;i<7;i++){
             auto& s=knobs[i];auto& a=params[brush][i];
             s.setVisible(i<(brush==3?7:brush==1?5:6));if(i==6&&brush!=3)continue;
@@ -163,6 +167,15 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("-",970,532,50,[this]{zoom=jmax(1,zoom/2);navigation();});
         add("+",1026,532,50,[this]{zoom=jmin(64,zoom*2);navigation();});
         add("FIT",1082,532,78,[this]{zoom=1;navigation();});
+        for(int i=0;i<3;i++){
+            auto& m=master[i];addAndMakeVisible(m);m.setBounds(300+i*155,532,150,30);
+            m.setSliderStyle(Slider::LinearHorizontal);m.setTextBoxStyle(Slider::TextBoxRight,false,55,22);
+            m.setRange(i==1?0:-24,i==1?100:12,i==1?1:.1);m.setTextValueSuffix(i==1?" %":" dB");
+            m.setDoubleClickReturnValue(true,i==1?100:0);
+            m.setTooltip(String::fromUTF8(std::array<const char*,3>{u8"Входной уровень",u8"Общий баланс эффектов",u8"Выходной уровень"}[i]));
+            m.onDragStart=[this]{checkpoint();gesture=true;};m.onDragEnd=[this]{gesture=false;};
+            m.onValueChange=[this,i]{if(!gesture)checkpoint();float v=float(master[i].getValue());if(i==0)p.inputDb=v;else if(i==1)p.masterMix=v;else p.outputDb=v;cancelDrag();e.submit(p);version=e.version();};
+        }
         add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
@@ -201,6 +214,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     }
     void timerCallback()override{
         if(version!=e.version()){p=e.snapshot();version=e.version();resetSelection();undo.clear();redo.clear();refresh();}
+        bool active=e.power&&(e.playing||e.sync||e.recording);
+        for(int k=0;k<6;k++){float target=active?e.bands[k].load(std::memory_order_relaxed):0;live[k]+=(target-live[k])*(target>live[k]?.45f:.12f);}
+        for(int k=0;k<2;k++){float target=active?e.meter[k].load(std::memory_order_relaxed):0;level[k]=jmax(target,level[k]*.91f);}
         auto next=e.view();
         if(view!=next){view=next;navigation();}
         if(e.recording&&(e.count>=e.capture.getNumSamples()||int(e.host.load())!=e.captureRate))record();
@@ -291,7 +307,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         if(!view||e.busy()||view!=e.view()||!p.size())return false;
         int a=selectionOnly?from:0,b=selectionOnly?to:p.size();
         if(a>=b||b>p.size())return false;
-        if(includeTail)for(auto& r:p.regions)
+        if(includeTail&&p.masterMix>0)for(auto& r:p.regions)
             if(r.a<(selectionOnly?to:p.size())&&r.b>(selectionOnly?from:0)){a=jmin(a,r.a-tail(r,p.rate));b=jmax(b,r.b+echoTail(r,p.rate));}
         std::unique_ptr<FileOutputStream> stream=file.createOutputStream();
         if(!stream||!stream->openedOk())return false;
@@ -422,7 +438,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         };
         g.drawImage(logo,Rectangle<float>(13,0,234,76));
         g.setColour(violet);text("VOXPAINT",220,13,165,25);text("S P I Z D I L   E D I T I O N",220,36,165,10);
-        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A02",368,24,68,12);
+        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A03",368,24,68,12);
         g.setColour(Colour(0xff191423));g.fillRoundedRectangle(wave.toFloat(),12);
         for(int i=0;i<=8;i++){
             int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,143,80,12);
@@ -455,7 +471,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                         value+=view->peaks[bin]*(radius+1-std::abs(d));
                     }
                     float amp=jmin(1.f,std::sqrt(value)/float(radius+1));
-                    float y=mid+side*amp*(96-k*14);
+                    float dynamic=k==0?1.f:1.f+.35f*jlimit(0.f,1.f,live[k]*4.f);
+                    float y=mid+side*jmin(1.f,amp*dynamic)*(96-k*14);
                     if(j==0&&side<0)path.startNewSubPath(40.f+i,y);else path.lineTo(40.f+i,y);
                 }
                 path.closeSubPath();g.setColour(violet.withAlpha(.055f));g.fillPath(path);
@@ -496,7 +513,13 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         g.setColour(muted);
         String state=e.recording?"REC  "+String(double(e.count)/e.captureRate,2):e.busy()?String("Rendering..."):message.isNotEmpty()?message:
             String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
-        text(state,290,534,670);
+        text(state,290,510,670,10);
+        for(int i=0;i<3;i++)text(StringArray{"INPUT","MASTER MIX","OUTPUT"}[i],300+i*155,514,95,10);
+        for(int c=0;c<2;c++){float db=Decibels::gainToDecibels(level[c],-60.f);float w=150*jlimit(0.f,1.f,(db+60)/60);
+            g.setColour(Colour(0xff28252e));g.fillRect(785,535+c*12,150,7);
+            g.setColour(level[c]>=1?red:Colour(0xff75decf));g.fillRect(785.f,535.f+c*12,w,7.f);
+            g.setColour(muted);g.setFont(9.f);g.drawText(c?"R":"L",770,531+c*12,12,15,Justification::centred);
+        }
         g.setColour(Colour(0xff101014));g.fillRoundedRectangle(40,575,1120,136,8);
         g.setColour(fxColour(brush));text(fxName(brush),45,590,180,20);
         text(selected>=0?"REGION "+String(selected+1):"NEW BRUSH",45,615,180,12);
