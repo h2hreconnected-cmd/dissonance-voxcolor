@@ -40,6 +40,13 @@ int main(int argc,char** argv){
     for(int i=0;i<24000;i++)
         if(std::abs(clean.wet.getSample(0,i+clean.lead)-dark.wet.getSample(0,i+dark.lead))>.0001f)different=true;
     if(!different)return 3;
+    Project st=p;st.norm=false;st.regions.clear();st.regions.emplace_back(0,24000,2);
+    st.regions.back().v[0]=100;st.regions.back().bpm=120;Render chopped(st);
+    if(chopped.wet.getNumSamples()!=24000||chopped.wet.getMagnitude(0,24000)>.50001f)return 20;
+    st.regions.back().v[0]=0;Render bypass(st);
+    for(int i=0;i<24000;i++)if(bypass.wet.getSample(0,i)!=bypass.dry.getSample(0,i))return 21;
+    MemoryOutputStream ss;st.write(ss);MemoryInputStream si(ss.getData(),ss.getDataSize(),false);
+    auto sr=Project::read(si);if(!sr||sr->regions[0].fx!=2)return 22;
     MemoryOutputStream out;p.write(out);
     MemoryInputStream in(out.getData(),out.getDataSize(),false);
     auto restored=Project::read(in);
