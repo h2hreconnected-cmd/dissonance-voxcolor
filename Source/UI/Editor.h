@@ -56,6 +56,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     std::vector<Project> undo,redo;
     int version=0,selected=-1,clip=-1,brush=0,anchor=-1,tip=0,hit=0;
     int from=0,to=0,zoom=1,pan=0;
+    bool snap=false;
+    int savedRevision=-1; double lastAutosave=0;
     bool layers=false,select=false,gesture=false,dragging=false;
     Paint defaults[5]={{0,1,0},{0,1,1},{0,1,2},{0,1,3},{0,1,4}};
     Colour fxColour(int k)const{return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
@@ -100,7 +102,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         cancelDrag();
         e.submit(p);version=e.version();message.clear();refresh();
     }
-    void resetSelection(){selected=clip=-1;from=to=0;anchor=-1;}
+    void resetSelection(){e.loop=false;selected=clip=-1;from=to=0;anchor=-1;}
     void history(std::vector<Project>& src,std::vector<Project>& dst){
         if(src.empty())return;
         dst.push_back(p);p=src.back();src.pop_back();resetSelection();publish();
@@ -176,6 +178,11 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             m.onDragStart=[this]{checkpoint();gesture=true;};m.onDragEnd=[this]{gesture=false;};
             m.onValueChange=[this,i]{if(!gesture)checkpoint();float v=float(master[i].getValue());if(i==0)p.inputDb=v;else if(i==1)p.masterMix=v;else p.outputDb=v;cancelDrag();e.submit(p);version=e.version();};
         }
+        add("SNAP",40,110,90,[this]{snap=!snap;mark("SNAP",snap);},String::fromUTF8(u8"Привязка к сетке 1/16"));
+        add("LOOP",136,110,90,[this]{if(to>from){e.loopA=from;e.loopB=to;e.loop=!e.loop;}else e.loop=false;mark("LOOP",e.loop);},String::fromUTF8(u8"Повтор выделенного участка"));
+        add("FX BYPASS",232,110,120,[this]{if(selected>=0){checkpoint();fx().bypass=!fx().bypass;publish();}},String::fromUTF8(u8"Отключить выделенный эффект"));
+        add("FADE",358,110,90,[this]{PopupMenu m;for(int v:{0,5,10,20,50,100})m.addItem(v+1,String(v)+" ms",true,fx().fadeMs==v);m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("FADE")),[safe=SafePointer<Panel>(this)](int id){if(safe&&id){if(safe->selected>=0)safe->checkpoint();safe->fx().fadeMs=float(id-1);safe->publish();}});},String::fromUTF8(u8"Сглаживание границ эффекта"));
+        add("RECOVER",454,110,100,[this]{auto dir=autosaveFile().getParentDirectory();auto files=dir.findChildFiles(File::findFiles,false,"*.dissonance");PopupMenu m;for(int i=0;i<files.size();i++)m.addItem(i+1,files[i].getLastModificationTime().formatted("%Y-%m-%d %H:%M:%S")+" "+files[i].getFileNameWithoutExtension().substring(0,8));m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("RECOVER")),[safe=SafePointer<Panel>(this),files](int id){if(safe&&id>0&&id<=files.size())safe->load(files[id-1],0);});},String::fromUTF8(u8"Восстановить автосохранение этой копии"));
         add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
@@ -212,7 +219,21 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             pan=focus+lead()-roundToInt(fraction*span());navigation();repaint();
         }else if(ev.mods.isShiftDown()) {pan-=roundToInt(wheel.deltaY*span()*.25);navigation();repaint();}
     }
+    File autosaveFile()const{
+        return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("DISSONANCE/VOXPAINT/Recovery").getChildFile(recoveryId+".dissonance");
+    }
+    String recoveryId=Uuid().toString();
     void timerCallback()override{
+        double now=Time::getMillisecondCounterHiRes();
+        if(now-lastAutosave>=60000&&!e.recording&&!gesture&&p.size()&&savedRevision!=version){
+            lastAutosave=now;auto f=autosaveFile();
+            if(f.getParentDirectory().createDirectory().wasOk()){
+                TemporaryFile temp(f);bool ok=false;
+                {FileOutputStream out(temp.getFile());p.write(out);out.flush();ok=out.getStatus().wasOk();}
+                if(ok&&temp.overwriteTargetFileWithTemporary())savedRevision=version;
+            }
+        }
+        mark("LOOP",e.loop);mark("FX BYPASS",selected>=0&&fx().bypass);
         if(version!=e.version()){p=e.snapshot();version=e.version();resetSelection();undo.clear();redo.clear();refresh();}
         bool active=e.power&&(e.playing||e.sync||e.recording);
         for(int k=0;k<6;k++){float target=active?e.bands[k].load(std::memory_order_relaxed):0;live[k]+=(target-live[k])*(target>live[k]?.45f:.12f);}
@@ -229,6 +250,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     int lead()const{return view?view->lead:0;}
     int total()const{return jmax(1,p.size()+lead()+(view?view->post:0));}
     int span()const{return jmax(1,total()/zoom);}
+    int snapped(int a)const{if(!snap)return a;double bpm=e.bpm>0?e.bpm.load():120.;double step=p.rate*60./jlimit(20.,400.,bpm)/4.;return roundToInt(std::round(a/step)*step);}
     int at(int x)const{return pan-lead()+roundToInt(jlimit(0.,1.,(x-40)/1120.)*span());}
     float px(int sample)const{return 40+1120.f*(sample+lead()-pan)/span();}
     void navigation(){
@@ -379,7 +401,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         }
         if(ev.y>=134&&ev.y<174){e.seek(at(ev.x));return;}
         if(!wave.contains(ev.getPosition()))return;
-        anchor=tip=jlimit(0,p.size(),at(ev.x));hit=0;
+        anchor=tip=jlimit(0,p.size(),snapped(at(ev.x)));hit=0;
         selected=clip=-1;
         if(select&&!ev.mods.isShiftDown()){
             if(ev.y<414){
@@ -410,7 +432,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             else {int desired=jmax(1,span()+miniEdge*delta);zoom=jlimit(1,64,roundToInt(double(total())/desired));miniStart=ev.x;}
             navigation();return;
         }
-        if(anchor>=0){tip=jmax(0,at(ev.x));repaint();}
+        if(anchor>=0){tip=jmax(0,snapped(at(ev.x)));repaint();}
     }
     void mouseUp(const MouseEvent& ev)override{
         if(miniDrag){miniDrag=false;return;}
@@ -448,7 +470,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         auto area=[&](int a,int b,int y,int h){return Rectangle<float>(px(a),float(y),jmax(1.f,px(b)-px(a)),float(h));};
         int index=0;
         for(auto& r:p.regions){
-            auto c=fxColour(r.fx);
+            auto c=r.bypass?muted:fxColour(r.fx);
             g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,174,240));
             g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));g.fillRect(area(r.b,r.b+echoTail(r,p.rate),220,194));
             g.setColour(c.withAlpha(.8f));float dash[]{3,5};
