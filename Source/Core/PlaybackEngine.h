@@ -41,6 +41,8 @@ class PlaybackEngine {
     }
 public:
     std::atomic<bool> playing{false},dry{false},sync{false},power{true};
+    std::atomic<bool> loop{false};
+    std::atomic<int> loopA{0},loopB{0};
     std::atomic<int> position{0},count{0};
     std::atomic<double> bpm{0},host{44100};
     std::array<std::atomic<float>,6> bands{};
@@ -126,6 +128,7 @@ public:
         int n=src.getNumSamples();
         double step=r.rate/host.load();
         for(int i=0;i<out.getNumSamples();++i,cursor+=step){
+            if(!follow&&loop&&loopB>loopA&&loopB<=r.sourceLength&&(cursor>=loopB||cursor<loopA))cursor=loopA;
             double pos=cursor+r.lead;
             if(pos<0)continue;
             if(pos>=n){playing=false;break;}
