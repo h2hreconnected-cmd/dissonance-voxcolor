@@ -22,9 +22,25 @@ jobs:
       - if: runner.os == 'macOS'
         shell: bash
         run: |
-          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          ditto "build/Voxpaint_artefacts/Release/AU/DISSONANCE VOXPAINT.component" "$HOME/Library/Audio/Plug-Ins/Components/DISSONANCE VOXPAINT.component"
-          auval -v aufx Vxpt Dssn || (sleep 5 && auval -v aufx Vxpt Dssn)
+          root=build/Voxpaint_artefacts/Release
+          for bundle in "$root"/AU/*.component "$root"/VST3/*.vst3; do
+            codesign --force --sign - --timestamp=none "$bundle"
+            codesign --verify --strict "$bundle"
+            lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/DISSONANCE VOXPAINT"
+          done
+          component="$HOME/Library/Audio/Plug-Ins/Components/DISSONANCE VOXPAINT.component"
+          mkdir -p "$(dirname "$component")"
+          ditto "$root/AU/DISSONANCE VOXPAINT.component" "$component"
+          plutil -p "$component/Contents/Info.plist"
+          field() { /usr/libexec/PlistBuddy -c "Print :AudioComponents:0:$1" "$component/Contents/Info.plist"; }
+          type=$(field type)
+          sub=$(field subtype)
+          maker=$(field manufacturer)
+          # Refresh the registrar on this disposable GitHub runner only.
+          killall -u "$USER" AudioComponentRegistrar || true
+          sleep 3
+          auval -a | grep -i VOXPAINT || true
+          auval -v "$type" "$sub" "$maker" || (sleep 8 && auval -v "$type" "$sub" "$maker")
           bash -n installer/macos/Install.command
           cp installer/macos/Install.command installer/macos/README.md build/Voxpaint_artefacts/Release/
           cd build/Voxpaint_artefacts/Release

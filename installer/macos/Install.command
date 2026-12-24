@@ -43,10 +43,12 @@ for format in $formats; do
   rm -rf "$stage"
   echo "Installed $dest"
   if [[ "$format" == AU ]]; then
-    /usr/bin/auval -v aufx Vxpt Dssn || echo "WARNING: AU validation failed; check log and Logic Plug-in Manager."
+    field() { /usr/libexec/PlistBuddy -c "Print :AudioComponents:0:$1" "$dest/Contents/Info.plist"; }
+    /usr/bin/auval -v "$(field type)" "$(field subtype)" "$(field manufacturer)" || echo "WARNING: AU validation failed; check log and Logic Plug-in Manager."
   else
     echo "VST3 architecture verified; run FL Studio Plugin Manager scan for host validation."
   fi
 done
-echo "License installation unavailable in this alpha; no license files changed."
+echo "Use your existing DISSONANCE licence or activate in the plugin. No licence files changed."
 echo "Finished. Log: $HOME/Library/Logs/VOXPAINT-install.log"
+
