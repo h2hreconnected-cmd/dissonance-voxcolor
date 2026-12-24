@@ -1,19 +1,28 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <BinaryData.h>
 #include "Matrix.h"
+#include "Core/PlaybackEngine.h"
 
 namespace vox {
 using namespace juce;
 struct Session {
+    PlaybackEngine playback;
     Matrix matrix;
     std::vector<float> peaks;
     String label = "Drop a WAV here";
     double rate = 1;
 };
 
-class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget {
+class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private Timer {
     Session& session;
     Image logo = ImageFileFormat::loadFrom(BinaryData::wordmark_png, BinaryData::wordmark_pngSize);
+    TextButton play{"PLAY"}, pause{"PAUSE"}, stop{"STOP"}, about{"ABOUT"};
+    TooltipWindow tips{this,350};
+    void timerCallback() override { repaint(); }
+    void resized() override {
+        auto place=[&](Component& c,int x,int y,int w,int h){c.setBounds(x*getWidth()/1200,y*getHeight()/720,w*getWidth()/1200,h*getHeight()/720);};
+        place(play,40,568,90,25); place(pause,140,568,90,25); place(stop,240,568,90,25); place(about,730,25,80,28);
+    }
     int brush = 0, anchor = -1, cursor = 0;
     bool layers = false;
     String error;
@@ -80,7 +89,11 @@ public:
         setResizable(true,true);
         setResizeLimits(800,480,2400,1440);
         getConstrainer()->setFixedAspectRatio(1200.0/720);
-        setSize(1200,720);
+        for(auto* button : {&play,&pause,&stop,&about}) addAndMakeVisible(button);
+        play.setTooltip("Preview imported audio"); pause.setTooltip("Pause preview"); stop.setTooltip("Stop and rewind");
+        play.onClick=[this]{session.playback.play();}; pause.onClick=[this]{session.playback.pause();}; stop.onClick=[this]{session.playback.stop();};
+        about.onClick=[] { AlertWindow::showMessageBoxAsync(AlertWindow::InfoIcon,"DISSONANCE VOXPAINT","SPIZDIL EDITION\nALPHA 02 - playback foundation\nDISSONANCE"); };
+        setSize(1200,720); startTimerHz(30);
     }
     bool isInterestedInFileDrag(const StringArray& paths) override {
         return paths.size()==1 && paths[0].endsWithIgnoreCase(".wav");
@@ -99,6 +112,7 @@ public:
         if(!reader->read(&data,0,n,0,true,true)) return;
         session.peaks=envelope(n,data.getNumChannels(),1120,
             [&](int c,int i){return data.getSample(c,i);});
+        session.playback.load(std::move(data),reader->sampleRate);
         session.matrix.reset(n);
         session.rate=reader->sampleRate;
         session.label=File(paths[0]).getFileName();
@@ -118,7 +132,7 @@ public:
         g.drawImage(logo,Rectangle<float>(12,0,244,80));
         label("VOXPAINT",230,12,170,violet,26);
         label("S P I Z D I L   E D I T I O N",230,36,170,muted,10);
-        label("UI ALPHA 01  /  AUDIO PASS-THROUGH",450,23,330,muted,13);
+        label("ALPHA 02 / DRY PREVIEW",450,23,330,muted,13);
         label("UNDO",820,23,90,session.matrix.regions.empty()?muted:white);
         label("REDO",910,23,90,session.matrix.redo.empty()?muted:white);
         label(layers?"LAYERS":"COMPACT",1000,23,160,violet);
@@ -146,7 +160,7 @@ public:
         waveform(g);
         if(session.matrix.length) {
             g.setColour(white);
-            g.drawVerticalLine(40+roundToInt(1120.0*cursor/session.matrix.length),176,526);
+            g.drawVerticalLine(40+roundToInt(1120.0*(session.playback.isPlaying()?session.playback.position():cursor)/session.matrix.length),176,526);
         } else label("DROP WAV",400,336,400,white,24);
         label(error.isEmpty()?session.label:error,40,539,550,error.isEmpty()?white:red);
         label(String(int(session.matrix.regions.size()))+" REGIONS   /   DRAG TO PAINT",640,539,520,muted);
@@ -190,9 +204,9 @@ public:
         return in==l.getMainOutputChannelSet() && (in==AudioChannelSet::mono() || in==AudioChannelSet::stereo());
     }
     const String getName() const override { return "DISSONANCE VOXPAINT"; }
-    void prepareToPlay(double,int) override {}
+    void prepareToPlay(double rate,int) override { session.playback.prepare(rate); }
     void releaseResources() override {}
-    void processBlock(AudioBuffer<float>&,MidiBuffer&) override {}
+    void processBlock(AudioBuffer<float>& buffer,MidiBuffer&) override { session.playback.process(buffer); }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
