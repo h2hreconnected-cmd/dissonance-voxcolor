@@ -47,6 +47,14 @@ int main(int argc,char** argv){
     for(int i=0;i<24000;i++)if(bypass.wet.getSample(0,i)!=bypass.dry.getSample(0,i))return 21;
     MemoryOutputStream ss;st.write(ss);MemoryInputStream si(ss.getData(),ss.getDataSize(),false);
     auto sr=Project::read(si);if(!sr||sr->regions[0].fx!=2)return 22;
+    Project echo=p;echo.norm=false;echo.regions.clear();echo.regions.emplace_back(0,14000,3);
+    echo.regions.back().v[0]=100;echo.regions.back().mode=2;Render delayed(echo);
+    if(delayed.post<=0||delayed.wet.getMagnitude(1,24000,delayed.post)<=0)return 23;
+    echo.regions.back().v[0]=0;Render silentEcho(echo);
+    if(silentEcho.post!=0)return 24;
+    for(int i=0;i<24000;i++)if(silentEcho.wet.getSample(0,i)!=silentEcho.dry.getSample(0,i))return 25;
+    MemoryOutputStream es;echo.write(es);MemoryInputStream ei(es.getData(),es.getDataSize(),false);
+    auto er=Project::read(ei);if(!er||er->regions[0].mode!=2)return 26;
     MemoryOutputStream out;p.write(out);
     MemoryInputStream in(out.getData(),out.getDataSize(),false);
     auto restored=Project::read(in);
