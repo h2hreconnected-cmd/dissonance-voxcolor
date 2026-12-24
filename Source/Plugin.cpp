@@ -1,6 +1,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <BinaryData.h>
 #include "Core/PlaybackEngine.h"
+#ifndef JUCE_WINDOWS
+#define JUCE_WINDOWS 0
+#endif
 #include "Family.h"
 #include "AboutCat.h"
 namespace vox {
