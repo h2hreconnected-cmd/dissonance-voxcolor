@@ -35,7 +35,12 @@ struct Panel final:Component,FileDragAndDropTarget,private Timer {
         if(undo.size()>=24)undo.erase(undo.begin());
         undo.push_back(p);redo.clear();
     }
+    void cancelDrag(){
+        pending=File{};
+        btn("DRAG OUT").setButtonText("DRAG OUT");
+    }
     void publish(){
+        cancelDrag();
         e.submit(p);version=e.version();message.clear();refresh();
     }
     void resetSelection(){selected=clip=-1;from=to=0;anchor=-1;}
@@ -116,7 +121,7 @@ struct Panel final:Component,FileDragAndDropTarget,private Timer {
             s.onValueChange=[this,i]{
                 if(selected>=0&&!gesture)checkpoint();
                 fx().v[i]=float(knobs[i].getValue());
-                if(selected>=0){e.submit(p);version=e.version();btn("UNDO").setEnabled(true);btn("REDO").setEnabled(false);}
+                if(selected>=0){cancelDrag();e.submit(p);version=e.version();btn("UNDO").setEnabled(true);btn("REDO").setEnabled(false);}
             };
         }
         btn("DRAG OUT").addMouseListener(this,false);
@@ -127,7 +132,9 @@ struct Panel final:Component,FileDragAndDropTarget,private Timer {
         if(version!=e.version()){p=e.snapshot();version=e.version();resetSelection();undo.clear();redo.clear();refresh();}
         auto next=e.view();
         if(view!=next){view=next;navigation();}
-        if(e.recording&&e.count>=e.capture.getNumSamples())record();
+        if(e.recording&&(e.count>=e.capture.getNumSamples()||int(e.host.load())!=e.captureRate))record();
+        for(auto id:{"POWER","NEW","OPEN","SAVE","PLAY","SYNC","DELETE","SPLIT","UNDO","REDO"})
+            if(e.recording)btn(id).setEnabled(false);
         mark("CAPTURE",e.recording);mark("PLAY",e.playing);mark("SYNC",e.sync);mark("POWER",e.power);
         btn("WET").setButtonText(e.dry?"DRY":"WET");mark("WET",!e.dry);
         repaint();
@@ -145,9 +152,11 @@ struct Panel final:Component,FileDragAndDropTarget,private Timer {
         if(!e.recording){
             if(p.size()&&p.rate!=int(e.host.load())){message="Start a new session for this host rate";return;}
             if(p.size()>=limit||p.clips.size()>=256||!e.power){message="Check power and available space";return;}
-            e.startCapture(limit-p.size());return;
+            anchor=-1;e.startCapture(limit-p.size());return;
         }
         auto b=e.take();int n=e.count;
+        for(auto id:{"POWER","NEW","OPEN","SAVE","PLAY","SYNC"})btn(id).setEnabled(true);
+        refresh();
         if(n<1){message="No input blocks received";return;}
         if(!p.fits(p.size(),n)||p.clips.size()>=256||(p.size()&&p.rate!=e.captureRate)){message="Capture does not fit";return;}
         checkpoint();p.rate=e.captureRate;b->setSize(2,n,true);
@@ -273,7 +282,7 @@ struct Panel final:Component,FileDragAndDropTarget,private Timer {
     }
     void mouseDown(const MouseEvent& ev)override{
         if(ev.eventComponent!=this)return;
-        if(!p.size())return;
+        if(!p.size()||e.recording)return;
         if(ev.y>=134&&ev.y<174){e.seek(at(ev.x));return;}
         if(!wave.contains(ev.getPosition()))return;
         anchor=tip=jlimit(0,p.size(),at(ev.x));hit=0;
@@ -372,7 +381,17 @@ struct Panel final:Component,FileDragAndDropTarget,private Timer {
             g.setColour(i==clip?violet:Colour(0xff453657));g.fillRoundedRectangle(box.reduced(1),5);
             g.setColour(i==clip?Colours::black:Colours::white);g.drawText("CLIP "+String(i+1),box,Justification::centred);
         }
-        if(!p.size()){g.setColour(violet);text("DROP WAV   /   CAPTURE",300,300,600,23);}
+        if(e.recording){
+            g.setColour(red);
+            int n=e.count.load(), left=jmax(0,n-e.captureRate*6);
+            for(int x=0;x<1120;x++){
+                int start=left+int((n-left)*(x/1120.));
+                int end=left+int((n-left)*((x+1)/1120.));
+                if(end<=start)continue;
+                float h=jmin(90.f,90*e.capture.getMagnitude(start,end-start));
+                g.drawVerticalLine(x+40,316-h,316+h);
+            }
+        }else if(!p.size()){g.setColour(violet);text("DROP WAV   /   CAPTURE",300,300,600,23);}
         if(anchor>=0||to>from){
             g.setColour(Colours::white.withAlpha(.1f));
             g.fillRect(anchor>=0?area(jmin(anchor,tip),jmax(anchor,tip),174,240):area(from,to,174,240));

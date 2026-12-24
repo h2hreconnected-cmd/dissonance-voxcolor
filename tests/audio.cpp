@@ -1,7 +1,30 @@
 #include "../Source/Core/PlaybackEngine.h"
 #include <iostream>
 using namespace vox;
-int main(){
+int main(int argc,char** argv){
+    if(argc>1){
+        ScopedJuceInitialiser_GUI init;
+        VST3PluginFormat format;
+        OwnedArray<PluginDescription> types;
+        format.findAllTypesForFile(types,String::fromUTF8(argv[1]));
+        if(types.size()!=1)return 10;
+        String error;
+        auto plugin=format.createInstanceFromDescription(*types[0],48000.,512,error);
+        if(!plugin){std::cerr<<error;return 11;}
+        plugin->prepareToPlay(48000.,512);
+        Buffer io(2,512);io.clear();MidiBuffer midi;
+        plugin->processBlock(io,midi);
+        MemoryBlock saved;plugin->getStateInformation(saved);
+        if(!saved.getSize())return 12;
+        plugin->setStateInformation(saved.getData(),int(saved.getSize()));
+        std::unique_ptr<AudioProcessorEditor> editor(plugin->createEditorIfNeeded());
+        if(!editor||editor->getWidth()<800)return 13;
+        Image frame(Image::ARGB,editor->getWidth(),editor->getHeight(),true);
+        Graphics graphics(frame);editor->paintEntireComponent(graphics,true);
+        editor.reset();plugin->releaseResources();
+        std::cout<<"VST3 load and editor OK";
+        return 0;
+    }
     Project p;
     auto d=std::make_shared<Buffer>(2,24000);d->clear();
     for(int i=3000;i<13000;i+=151)d->setSample(0,i,.5f);
