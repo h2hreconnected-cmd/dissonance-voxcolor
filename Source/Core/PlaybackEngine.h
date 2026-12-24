@@ -14,6 +14,7 @@ class PlaybackEngine {
     CriticalSection audio;
     std::shared_ptr<Render> current;
     double cursor=0;
+    std::array<float,5> filterState{};
 
     void run(){
         std::unique_lock<std::mutex> guard(model);
@@ -42,6 +43,8 @@ public:
     std::atomic<bool> playing{false},dry{false},sync{false},power{true};
     std::atomic<int> position{0},count{0};
     std::atomic<double> bpm{0},host{44100};
+    std::array<std::atomic<float>,6> bands{};
+    std::array<std::atomic<float>,2> meter{};
     Buffer capture;
     int captureRate=0;
     std::atomic<bool> recording{false};
@@ -83,7 +86,21 @@ public:
         recording=false;
         return std::make_shared<Buffer>(std::move(capture));
     }
+    void analyse(const Buffer& b){
+        if(b.getNumChannels()==0||b.getNumSamples()==0)return;
+        for(int c=0;c<2;c++){float p=b.getMagnitude(jmin(c,b.getNumChannels()-1),0,b.getNumSamples());meter[c].store(p,std::memory_order_relaxed);}
+        constexpr float hz[5]={120,350,1000,3000,8000};
+        float coeff[5],peak[6]={};float sr=float(jmax(8000.,host.load()));
+        for(int k=0;k<5;k++)coeff[k]=1-std::exp(-6.283185f*jmin(hz[k],sr*.45f)/sr);
+        for(int i=0;i<b.getNumSamples();i++){
+            float x=.5f*(b.getSample(0,i)+b.getSample(jmin(1,b.getNumChannels()-1),i)),prev=0;
+            for(int k=0;k<5;k++){filterState[k]+=coeff[k]*(x-filterState[k]);peak[k]=jmax(peak[k],std::abs(filterState[k]-prev));prev=filterState[k];}
+            peak[5]=jmax(peak[5],std::abs(x-prev));
+        }
+        for(int k=0;k<6;k++)bands[k].store(peak[k],std::memory_order_relaxed);
+    }
     void process(Buffer& out,AudioPlayHead* head){
+        struct MeterScope { PlaybackEngine& e; Buffer& b; ~MeterScope(){e.analyse(b);} } scope{*this,out};
         auto time=head?head->getPosition():Optional<AudioPlayHead::PositionInfo>{};
         if(time&&time->getBpm())bpm=*time->getBpm();
         if(!power)return;
