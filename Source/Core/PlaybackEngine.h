@@ -29,7 +29,7 @@ class PlaybackEngine {
             if(version==revision){
                 const ScopedLock swap(audio);
                 bool reset=!current||!result||current->rate!=result->rate||
-                    current->wet.getNumSamples()-current->lead!=copy.size();
+                    current->sourceLength!=copy.size();
                 if(reset){cursor=result?-result->lead:0; playing=false;}
                 else if(cursor<0) cursor=-result->lead;
                 current.swap(result);
