@@ -52,6 +52,44 @@ inline void stuffer(Buffer& out,const Paint& r,int rate,int lead){
         out.setSample(c,pos+i,x+(y-x)*r.v[0]*.01f*edge(i,n,rate));
     }
 }
+inline int echoDelay(const Paint& r,int rate){
+    const float divisions[]={4,8,16,32};
+    return jmax(1,roundToInt(rate*60.0/jlimit(20.f,400.f,r.bpm)*4/divisions[jlimit(0,3,int(r.v[1]))]));
+}
+inline int echoTail(const Paint& r,int rate){
+    if(r.fx!=3||r.v[0]<=0)return 0;
+    float fb=r.v[2]*.01f;
+    int taps=fb<=0?1:jlimit(1,32,1+int(std::ceil(std::log(.001f)/std::log(fb))));
+    return jmin(rate*12,echoDelay(r,rate)*taps);
+}
+inline void throwvox(Buffer& out,const Paint& r,int rate,int lead){
+    int n=r.b-r.a,pos=lead+r.a,d=echoDelay(r,rate),tail=echoTail(r,rate);
+    if(!tail||n<=0)return;
+    Buffer src(2,n);for(int c=0;c<2;c++)src.copyFrom(c,0,out,c,pos,n);
+    int len=jmin(n+tail,out.getNumSamples()-pos);
+    Buffer delay(2,d);delay.clear();
+    float hp[2]={},lp[2]={},env=0;
+    float h=1-std::exp(-6.283185f*r.v[4]/rate),l=1-std::exp(-6.283185f*r.v[5]/rate);
+    float mix=r.v[0]*.01f,fb=r.v[2]*.01f,width=r.v[3]*.01f;
+    for(int i=0;i<len;i++){
+        int k=i%d;float a=delay.getSample(0,k),b=delay.getSample(1,k);
+        float x=i<n?src.getSample(0,i)*edge(i,n,rate):0;
+        float y=i<n?src.getSample(1,i)*edge(i,n,rate):0;
+        if(r.mode==0)x=y=(x+y)*.5f;
+        if(r.mode==2){float m=(x+y)*.5f;x=m;y=0;}
+        delay.setSample(0,k,x+fb*(r.mode==2?b:a));
+        delay.setSample(1,k,y+fb*(r.mode==2?a:b));
+        float mid=(a+b)*.5f;
+        float wet[2]={mid+(a-mid)*width,mid+(b-mid)*width};
+        float activity=jmax(std::abs(out.getSample(0,pos+i)),std::abs(out.getSample(1,pos+i)));
+        env+=(activity-env)*(activity>env?.02f:.001f);
+        float duck=1-r.v[6]*.01f*jlimit(0.f,1.f,env*4);
+        float fade=jlimit(0.f,1.f,float(len-1-i)/jmax(1,rate/50));
+        for(int c=0;c<2;c++){hp[c]+=h*(wet[c]-hp[c]);lp[c]+=l*(wet[c]-hp[c]-lp[c]);
+            float dryGain=i<n?1-mix*edge(i,n,rate):1;
+            out.setSample(c,pos+i,out.getSample(c,pos+i)*dryGain+lp[c]*mix*duck*fade);}
+    }
+}
 inline int tail(const Paint& r,int rate){
     return r.fx?0:int((r.v[2]+.001f*r.v[3])*rate);
 }
@@ -83,11 +121,12 @@ inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
 }
 struct Render {
     Buffer dry,wet;
-    int lead=0,rate=0;
+    int lead=0,rate=0,post=0,sourceLength=0;
     std::vector<float> peaks;
     explicit Render(const Project& p):rate(p.rate){
         for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
-        dry.setSize(2,p.size()+lead);dry.clear();
+        sourceLength=p.size();for(auto& r:p.regions)post=jmax(post,r.b+echoTail(r,rate)-sourceLength);
+        dry.setSize(2,p.size()+lead+post);dry.clear();
         for(auto& clip:p.clips)
             for(int c=0;c<2;c++)dry.copyFrom(c,lead+clip.at,*clip.data,c,clip.offset,clip.length);
         for(int c=0;c<2;c++)for(int i=0;i<dry.getNumSamples();i++){
@@ -99,7 +138,8 @@ struct Render {
         if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
-            if(r.fx==2)stuffer(wet,r,rate,lead);
+            if(r.fx==3)throwvox(wet,r,rate,lead);
+            else if(r.fx==2)stuffer(wet,r,rate,lead);
             else if(r.fx==1)demon(wet,r,rate,lead);
             else backverb(wet,r,rate,lead);
         }
