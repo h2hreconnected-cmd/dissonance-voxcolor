@@ -15,6 +15,27 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         float a=start+pos*(end-start);
         g.setColour(Colours::white);g.drawLine(cx+std::sin(a)*(r-14),cy-std::cos(a)*(r-14),cx+std::sin(a)*(r-7),cy-std::cos(a)*(r-7),1.5f);
     }
+    void drawButtonText(Graphics& g,TextButton& b,bool hover,bool down) override {
+        auto id=b.getButtonText();
+        auto bounds=b.getLocalBounds().toFloat();
+        g.setColour(Colours::white.withAlpha(b.isEnabled()?0.92f:0.35f));
+        Path p;
+        if(id=="PLAY"){p.startNewSubPath(8,5);p.lineTo(19,12);p.lineTo(8,19);p.closeSubPath();}
+        else if(id=="PAUSE"){p.addRectangle(7,5,3,14);p.addRectangle(14,5,3,14);}
+        else if(id=="STOP"){p.addRectangle(6,6,12,12);}
+        else if(id=="CAPTURE"){g.setColour(Colour(0xffef657d));p.addEllipse(5,5,14,14);}
+        else if(id=="SELECT"){p.startNewSubPath(5,3);p.lineTo(19,12);p.lineTo(12,13);p.lineTo(9,20);p.closeSubPath();}
+        else if(id=="PAINT"){p.startNewSubPath(5,15);p.lineTo(15,5);p.lineTo(19,9);p.lineTo(9,19);p.lineTo(4,20);p.closeSubPath();}
+        else if(id=="POWER"){p.addCentredArc(12,12,8,8,0,0.65f,5.63f,true);p.startNewSubPath(12,2);p.lineTo(12,11);}
+        else if(id=="OPEN"){p.startNewSubPath(3,19);p.lineTo(3,6);p.lineTo(10,6);p.lineTo(12,9);p.lineTo(21,9);p.lineTo(18,19);p.closeSubPath();}
+        else if(id=="SAVE"){p.addRectangle(4,4,16,16);p.addRectangle(8,4,8,6);p.addRectangle(8,14,8,6);}
+        else if(id=="ABOUT"){p.addEllipse(3,3,18,18);p.startNewSubPath(12,10);p.lineTo(12,17);p.addEllipse(11,6,2,2);}
+        else if(id=="LAYERS"){for(int y:{5,10,15}){p.startNewSubPath(3,y+3);p.lineTo(12,y);p.lineTo(21,y+3);p.lineTo(12,y+6);p.closeSubPath();}}
+        else if(id=="UNDO"||id=="REDO"){p.startNewSubPath(9,5);p.lineTo(4,10);p.lineTo(9,15);p.startNewSubPath(4,10);p.lineTo(14,10);p.quadraticTo(22,10,19,19);if(id=="REDO")p.applyTransform(AffineTransform::scale(-1.f,1.f).translated(24,0));}
+        else {juce::LookAndFeel_V4::drawButtonText(g,b,hover,down);return;}
+        p.applyTransform(AffineTransform::translation(bounds.getCentreX()-12,bounds.getCentreY()-12));
+        if(id=="PLAY"||id=="PAUSE"||id=="STOP"||id=="CAPTURE")g.fillPath(p);else g.strokePath(p,PathStrokeType(1.6f));
+    }
     void drawButtonBackground(Graphics& g,Button& b,const Colour&,bool hover,bool down) override {
         auto bounds=b.getLocalBounds().toFloat().reduced(1);
         bool card=b.getHeight()>40;
@@ -85,7 +106,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             auto& s=knobs[i];auto& a=params[brush][i];
             s.setVisible(!brush||i!=5);
             s.setRange(a.lo,a.hi,a.step);s.setTextValueSuffix(a.unit);
-            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(a.name);
+            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(String::fromUTF8(brush?std::array<const char*,6>{u8"Высота голоса",u8"Форманты",u8"Насыщение",u8"Глубина",u8"Баланс обработки",u8"Характер"}[i]:std::array<const char*,6>{u8"Баланс исходного и обработанного сигнала",u8"Размер пространства",u8"Длительность реверберации",u8"Предзадержка",u8"Фильтр низких частот",u8"Фильтр высоких частот"}[i]));
             s.setValue(r.v[i],dontSendNotification);
             s.setColour(Slider::rotarySliderFillColourId,brush?red:violet);
         }
@@ -158,9 +179,16 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         refresh();startTimerHz(60);
     }
     ~Panel() override { stopTimer(); setLookAndFeel(nullptr); }
-    void mouseMove(const MouseEvent& ev) override {
-        setMouseCursor(wave.contains(ev.getPosition()) && !select ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
+    MouseCursor pencilCursor(){
+        Image img(Image::ARGB,32,32,true);Graphics g(img);
+        Path p;p.startNewSubPath(3,28);p.lineTo(6,19);p.lineTo(23,2);p.lineTo(29,8);p.lineTo(12,25);p.closeSubPath();
+        g.setColour(brush?red:violet);g.fillPath(p);g.setColour(Colours::white);g.strokePath(p,PathStrokeType(1.2f));
+        return MouseCursor(img,3,28);
     }
+    void mouseMove(const MouseEvent& ev) override {
+        setMouseCursor(wave.contains(ev.getPosition()) && !select ? pencilCursor() : MouseCursor(MouseCursor::NormalCursor));
+    }
+    void mouseExit(const MouseEvent&) override {setMouseCursor(MouseCursor::NormalCursor);}
     void mouseWheelMove(const MouseEvent& ev,const MouseWheelDetails& wheel) override {
         if(!wave.contains(ev.getPosition()))return;
         if(ev.mods.isCtrlDown() || ev.mods.isCommandDown()){
@@ -449,7 +477,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             }
         }else if(!p.size()){g.setColour(violet);text("DROP WAV   /   CAPTURE",300,300,600,23);}
         if(anchor>=0||to>from){
-            g.setColour(Colours::white.withAlpha(.1f));
+            g.setColour((!select?(brush?red:violet):Colours::white).withAlpha(.18f));
             g.fillRect(anchor>=0?area(jmin(anchor,tip),jmax(anchor,tip),174,240):area(from,to,174,240));
         }
         g.setColour(Colours::white);g.drawVerticalLine(int(px(e.position)),174,454);g.restoreState();
