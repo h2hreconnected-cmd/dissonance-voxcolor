@@ -4,7 +4,7 @@ namespace vox {
 struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
     void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider& slider) override {
         auto b=Rectangle<float>(float(x),float(y),float(w),float(h)).reduced(8);
-        float r=jmin(b.getWidth(),b.getHeight())*.5f, cx=b.getCentreX(),cy=b.getCentreY();
+        float r=jmax(8.f,jmin(b.getWidth(),b.getHeight())*.5f), cx=b.getCentreX(),cy=b.getCentreY();
         auto accent=slider.findColour(Slider::rotarySliderFillColourId);
         Path track,active;
         track.addCentredArc(cx,cy,r,r,0,start,end,true);
@@ -30,6 +30,10 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         else if(id=="OPEN"){p.startNewSubPath(3,19);p.lineTo(3,6);p.lineTo(10,6);p.lineTo(12,9);p.lineTo(21,9);p.lineTo(18,19);p.closeSubPath();}
         else if(id=="SAVE"){p.addRectangle(4,4,16,16);p.addRectangle(8,4,8,6);p.addRectangle(8,14,8,6);}
         else if(id=="ABOUT"){p.addEllipse(3,3,18,18);p.startNewSubPath(12,10);p.lineTo(12,17);p.addEllipse(11,6,2,2);}
+        else if(id=="SETTINGS"){p.addEllipse(5,5,14,14);p.addEllipse(10,10,4,4);for(int i=0;i<8;i++){float a=i*juce::MathConstants<float>::pi/4;p.startNewSubPath(12+7*std::cos(a),12+7*std::sin(a));p.lineTo(12+10*std::cos(a),12+10*std::sin(a));}}
+        else if(id=="WAV"||id=="DRAG OUT"){p.startNewSubPath(12,3);p.lineTo(12,16);p.startNewSubPath(7,11);p.lineTo(12,16);p.lineTo(17,11);p.startNewSubPath(4,17);p.lineTo(4,21);p.lineTo(20,21);p.lineTo(20,17);}
+        else if(id=="DELETE"){p.addRectangle(7,7,10,13);p.startNewSubPath(4,5);p.lineTo(20,5);p.startNewSubPath(9,3);p.lineTo(15,3);}
+        else if(id=="SPLIT"){p.addEllipse(3,13,6,6);p.addEllipse(15,13,6,6);p.startNewSubPath(8,14);p.lineTo(19,3);p.startNewSubPath(16,14);p.lineTo(5,3);}
         else if(id=="LAYERS"){for(int y:{5,10,15}){p.startNewSubPath(3,y+3);p.lineTo(12,y);p.lineTo(21,y+3);p.lineTo(12,y+6);p.closeSubPath();}}
         else if(id=="UNDO"||id=="REDO"){p.startNewSubPath(9,5);p.lineTo(4,10);p.lineTo(9,15);p.startNewSubPath(4,10);p.lineTo(14,10);p.quadraticTo(22,10,19,19);if(id=="REDO")p.applyTransform(AffineTransform::scale(-1.f,1.f).translated(24,0));}
         else {juce::LookAndFeel_V4::drawButtonText(g,b,hover,down);return;}
@@ -39,7 +43,7 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
     void drawButtonBackground(Graphics& g,Button& b,const Colour&,bool hover,bool down) override {
         auto bounds=b.getLocalBounds().toFloat().reduced(1);
         bool card=b.getHeight()>40;
-        auto c=b.getToggleState()?Colour(0xff694b91):card?Colour(0xff292929):Colour(0xff101014);
+        auto c=b.getToggleState()?Colour(0xff35303d):card?Colour(0xff252529):Colour(0xff151518);
         if(hover||down)c=c.brighter(down?.2f:.1f);
         g.setColour(c);g.fillRoundedRectangle(bounds,5);
         if(card){g.setColour(Colour(0xff48434c));g.drawRoundedRectangle(bounds,5,1);
@@ -81,9 +85,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     TextButton& btn(String id){return *buttons.at(id);}
     void add(String id,int x,int y,int w,std::function<void()> fn,String hint={}){
         auto& b=buttons[id];b=std::make_unique<TextButton>(id);
-        b->setBounds(x,y,w,y==77?52:30);b->onClick=fn;
+        b->setBounds(x,y,w,y==70?42:30);b->onClick=fn;
         const std::map<String,String> ru={{"POWER",String::fromUTF8(u8"Включить или отключить обработку")},{"OPEN",String::fromUTF8(u8"Открыть WAV или сессию .dissonance")},{"SAVE",String::fromUTF8(u8"Сохранить сессию")},{"UNDO",String::fromUTF8(u8"Отменить действие")},{"REDO",String::fromUTF8(u8"Повторить действие")},{"LAYERS",String::fromUTF8(u8"Переключить отображение слоёв")},{"SETTINGS",String::fromUTF8(u8"Настройки")},{"ABOUT",String::fromUTF8(u8"О плагине")},{"CAPTURE",String::fromUTF8(u8"Начать или завершить запись входного сигнала")},{"PLAY",String::fromUTF8(u8"Воспроизвести")},{"PAUSE",String::fromUTF8(u8"Пауза")},{"STOP",String::fromUTF8(u8"Остановить")},{"WET",String::fromUTF8(u8"Переключить исходный и обработанный звук")},{"SYNC",String::fromUTF8(u8"Синхронизация с DAW")},{"NORM",String::fromUTF8(u8"Нормализовать исходный сигнал")},{"SELECT",String::fromUTF8(u8"Выбрать и переместить область")},{"PAINT",String::fromUTF8(u8"Нанести эффект на участок")},{"CLEAR FX",String::fromUTF8(u8"Удалить все эффекты")},{"WAV",String::fromUTF8(u8"Экспорт WAV")},{"DRAG OUT",String::fromUTF8(u8"Подготовить WAV для перетаскивания")},{"NEW",String::fromUTF8(u8"Создать новую сессию")},{"SPLIT",String::fromUTF8(u8"Разделить клип")},{"DELETE",String::fromUTF8(u8"Удалить выделенное")},{"ORDER",String::fromUTF8(u8"Изменить порядок обработки")},{"-",String::fromUTF8(u8"Отдалить")},{"+",String::fromUTF8(u8"Приблизить")},{"FIT",String::fromUTF8(u8"Показать всю дорожку")},{"MODE",String::fromUTF8(u8"Характер обработки")}};
-        auto tr=ru.find(id);b->setTooltip(tr!=ru.end()?tr->second:String::fromUTF8(b->isEnabled()?u8"Выбрать эффектор":u8"В разработке"));
+        auto tr=ru.find(id);b->setTooltip(tr!=ru.end()?tr->second:hint.isNotEmpty()&&y==117?hint:String::fromUTF8(b->isEnabled()?u8"Выбрать эффектор":u8"В разработке"));
         b->setColour(TextButton::buttonColourId,Colour(0xff2c233a));
         b->setColour(TextButton::buttonOnColourId,Colour(0xff704b99));
         addAndMakeVisible(*b);
@@ -124,6 +128,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         btn("UNDO").setEnabled(!undo.empty());btn("REDO").setEnabled(!redo.empty());
         btn("DELETE").setEnabled(selected>=0||clip>=0);btn("SPLIT").setEnabled(clip>=0);
         btn("ORDER").setEnabled(selected>=0&&p.regions.size()>1);
+        btn("FX BYPASS").setEnabled(selected>=0);
         repaint();
     }
     Panel(Processor& proc):e(proc.engine),p(e.snapshot()),version(e.version()),about(proc.family){
@@ -136,12 +141,12 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("REDO",772,24,72,[this]{history(redo,undo);});
         add("LAYERS",852,24,92,[this]{layers=!layers;refresh();},"Compact / layers");
         add("SETTINGS",952,24,108,[this]{settings();});
-        add("ABOUT",1068,24,92,[this]{about.setVisible(true);about.grabKeyboardFocus();});
+        add("ABOUT",1068,24,92,[this]{about.setVisible(true);about.toFront(true);about.grabKeyboardFocus();});
         StringArray names{"BACKVERB","STUFFERVOX","THROWVOX","DEMON","OCTAVE UP"};
         for(int i=0;i<5;i++){
             bool locked=false;
             String id=names[i]+(locked?"  /  LOCKED":"");
-            add(id,40+i*226,77,216,[this,i]{brush=i==4?4:i==2?3:i==1?2:i==3?1:0;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
+            add(id,40+i*226,70,216,[this,i]{brush=i==4?4:i==2?3:i==1?2:i==3?1:0;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
             btn(id).setEnabled(!locked);btn(id).setTooltip(String::fromUTF8(locked?u8"В разработке":u8"Выбрать эффект и провести по дорожке"));
         }
         btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
@@ -152,11 +157,11 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("WET",372,490,70,[this]{e.dry=!e.dry;},"Switch dry / wet monitor");
         add("SYNC",448,490,70,[this]{if(!e.recording){e.stop();e.sync=!e.sync;}},"Follow host from project zero");
         add("NORM",524,490,78,[this]{checkpoint();p.norm=!p.norm;publish();},"Normalize source peak before effects");
-        add("SELECT",608,490,76,[this]{select=true;refresh();});
-        add("PAINT",690,490,70,[this]{select=false;refresh();});
-        add("CLEAR FX",766,490,92,[this]{checkpoint();p.regions.clear();resetSelection();publish();});
-        add("WAV",864,490,72,[this]{exportMenu(false);},"Save processed WAV");
-        add("DRAG OUT",942,490,118,[this]{exportMenu(true);},"Choose range and tails, then drag the prepared WAV");
+        add("SELECT",568,117,48,[this]{select=true;refresh();});
+        add("PAINT",622,117,48,[this]{select=false;refresh();});
+        add("CLEAR FX",608,490,152,[this]{checkpoint();p.regions.clear();resetSelection();publish();});
+        add("WAV",766,490,92,[this]{exportMenu(false);},"Save processed WAV");
+        add("DRAG OUT",864,490,196,[this]{exportMenu(true);},"Choose range and tails, then drag the prepared WAV");
         add("NEW",1066,490,94,[this]{checkpoint();p=Project{};e.stop();resetSelection();publish();},"Clear the session (undoable)");
         add("SPLIT",40,532,70,[this]{split();});
         add("DELETE",116,532,80,[this]{removeSelection();});
@@ -178,11 +183,11 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             m.onDragStart=[this]{checkpoint();gesture=true;};m.onDragEnd=[this]{gesture=false;};
             m.onValueChange=[this,i]{if(!gesture)checkpoint();float v=float(master[i].getValue());if(i==0)p.inputDb=v;else if(i==1)p.masterMix=v;else p.outputDb=v;cancelDrag();e.submit(p);version=e.version();};
         }
-        add("SNAP",40,110,90,[this]{snap=!snap;mark("SNAP",snap);},String::fromUTF8(u8"Привязка к сетке 1/16"));
-        add("LOOP",136,110,90,[this]{if(to>from){e.loopA=from;e.loopB=to;e.loop=!e.loop;}else e.loop=false;mark("LOOP",e.loop);},String::fromUTF8(u8"Повтор выделенного участка"));
-        add("FX BYPASS",232,110,120,[this]{if(selected>=0){checkpoint();fx().bypass=!fx().bypass;publish();}},String::fromUTF8(u8"Отключить выделенный эффект"));
-        add("FADE",358,110,90,[this]{PopupMenu m;for(int v:{0,5,10,20,50,100})m.addItem(v+1,String(v)+" ms",true,fx().fadeMs==v);m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("FADE")),[safe=SafePointer<Panel>(this)](int id){if(safe&&id){if(safe->selected>=0)safe->checkpoint();safe->fx().fadeMs=float(id-1);safe->publish();}});},String::fromUTF8(u8"Сглаживание границ эффекта"));
-        add("RECOVER",454,110,100,[this]{auto dir=autosaveFile().getParentDirectory();auto files=dir.findChildFiles(File::findFiles,false,"*.dissonance");PopupMenu m;for(int i=0;i<files.size();i++)m.addItem(i+1,files[i].getLastModificationTime().formatted("%Y-%m-%d %H:%M:%S")+" "+files[i].getFileNameWithoutExtension().substring(0,8));m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("RECOVER")),[safe=SafePointer<Panel>(this),files](int id){if(safe&&id>0&&id<=files.size())safe->load(files[id-1],0);});},String::fromUTF8(u8"Восстановить автосохранение этой копии"));
+        add("SNAP",40,117,90,[this]{snap=!snap;mark("SNAP",snap);},String::fromUTF8(u8"Привязка к сетке 1/16"));
+        add("LOOP",136,117,90,[this]{if(to>from){e.loopA=from;e.loopB=to;e.loop=!e.loop;}else e.loop=false;mark("LOOP",e.loop);},String::fromUTF8(u8"Повтор выделенного участка"));
+        add("FX BYPASS",232,117,120,[this]{if(selected>=0){checkpoint();fx().bypass=!fx().bypass;publish();}},String::fromUTF8(u8"Отключить выделенный эффект"));
+        add("FADE",358,117,90,[this]{PopupMenu m;for(int v:{0,5,10,20,50,100})m.addItem(v+1,String(v)+" ms",true,fx().fadeMs==v);m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("FADE")),[safe=SafePointer<Panel>(this)](int id){if(safe&&id){if(safe->selected>=0)safe->checkpoint();safe->fx().fadeMs=float(id-1);safe->publish();}});},String::fromUTF8(u8"Сглаживание границ эффекта"));
+        add("RECOVER",454,117,100,[this]{auto dir=autosaveFile().getParentDirectory();auto files=dir.findChildFiles(File::findFiles,false,"*.dissonance");PopupMenu m;for(int i=0;i<files.size();i++)m.addItem(i+1,files[i].getLastModificationTime().formatted("%Y-%m-%d %H:%M:%S")+" "+files[i].getFileNameWithoutExtension().substring(0,8));m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("RECOVER")),[safe=SafePointer<Panel>(this),files](int id){if(safe&&id>0&&id<=files.size())safe->load(files[id-1],0);});},String::fromUTF8(u8"Восстановить автосохранение этой копии"));
         add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
@@ -208,7 +213,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         return MouseCursor(img,3,28);
     }
     void mouseMove(const MouseEvent& ev) override {
-        setMouseCursor(wave.contains(ev.getPosition()) && !select ? pencilCursor() : MouseCursor(MouseCursor::NormalCursor));
+        if(mini.contains(ev.getPosition())){int left=40+roundToInt(1120.*pan/total()),right=40+roundToInt(1120.*(pan+span())/total());setMouseCursor(MouseCursor(std::abs(ev.x-left)<8||std::abs(ev.x-right)<8?MouseCursor::LeftRightResizeCursor:MouseCursor::DraggingHandCursor));}else setMouseCursor(wave.contains(ev.getPosition())&&!select?pencilCursor():MouseCursor(MouseCursor::NormalCursor));
     }
     void mouseExit(const MouseEvent&) override {setMouseCursor(MouseCursor::NormalCursor);}
     void mouseWheelMove(const MouseEvent& ev,const MouseWheelDetails& wheel) override {
@@ -399,7 +404,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             if(ev.x<left||ev.x>right){pan=roundToInt((ev.x-40)*total()/1120.)-span()/2;navigation();miniPan=pan;miniEdge=0;}
             return;
         }
-        if(ev.y>=134&&ev.y<174){e.seek(at(ev.x));return;}
+        if(ev.y>=147&&ev.y<174){e.seek(at(ev.x));return;}
         if(!wave.contains(ev.getPosition()))return;
         anchor=tip=jlimit(0,p.size(),snapped(at(ev.x)));hit=0;
         selected=clip=-1;
@@ -429,7 +434,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         if(miniDrag){
             int delta=roundToInt((ev.x-miniStart)*total()/1120.);
             if(!miniEdge)pan=miniPan+delta;
-            else {int desired=jmax(1,span()+miniEdge*delta);zoom=jlimit(1,64,roundToInt(double(total())/desired));miniStart=ev.x;}
+            else {int right=pan+span();int desired=jmax(1,span()+miniEdge*delta);zoom=jlimit(1,64,roundToInt(double(total())/desired));if(miniEdge<0)pan=right-span();miniStart=ev.x;}
             navigation();return;
         }
         if(anchor>=0){tip=jmax(0,snapped(at(ev.x)));repaint();}
@@ -461,9 +466,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         g.drawImage(logo,Rectangle<float>(13,0,234,76));
         g.setColour(violet);text("VOXPAINT",220,13,165,25);text("S P I Z D I L   E D I T I O N",220,36,165,10);
         text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A03",368,24,68,12);
-        g.setColour(Colour(0xff191423));g.fillRoundedRectangle(wave.toFloat(),12);
+        g.setColour(Colour(0xff191720));g.fillRoundedRectangle(wave.toFloat(),6);
         for(int i=0;i<=8;i++){
-            int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,143,80,12);
+            int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,147,80,10);
             g.setColour(Colour(0xff322840));g.drawVerticalLine(x,174,454);
         }
         g.saveState();g.reduceClipRegion(wave);
@@ -535,7 +540,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         g.setColour(muted);
         String state=e.recording?"REC  "+String(double(e.count)/e.captureRate,2):e.busy()?String("Rendering..."):message.isNotEmpty()?message:
             String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
-        text(state,290,510,670,10);
+        text(state,680,117,480,11);
         for(int i=0;i<3;i++)text(StringArray{"INPUT","MASTER MIX","OUTPUT"}[i],300+i*155,514,95,10);
         for(int c=0;c<2;c++){float db=Decibels::gainToDecibels(level[c],-60.f);float w=150*jlimit(0.f,1.f,(db+60)/60);
             g.setColour(Colour(0xff28252e));g.fillRect(785,535+c*12,150,7);
