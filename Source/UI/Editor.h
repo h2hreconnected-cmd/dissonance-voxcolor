@@ -1,0 +1,399 @@
+#pragma once
+#include "About.h"
+namespace vox {
+struct Panel final:Component,FileDragAndDropTarget,private Timer {
+    PlaybackEngine& e;
+    Project p;
+    std::vector<Project> undo,redo;
+    int version=0,selected=-1,clip=-1,brush=0,anchor=-1,tip=0,hit=0;
+    int from=0,to=0,zoom=1,pan=0;
+    bool layers=false,select=false,gesture=false,dragging=false;
+    Paint defaults[2]={{0,1,0},{0,1,1}};
+    Colour violet{0xffc29bf9},red{0xffff7587},muted{0xffb3a8c7};
+    Image logo=ImageFileFormat::loadFrom(BinaryData::wordmark_png,BinaryData::wordmark_pngSize);
+    std::map<String,std::unique_ptr<TextButton>> buttons;
+    std::array<Slider,6> knobs;
+    Slider scroll;
+    std::unique_ptr<FileChooser> chooser;
+    String message;
+    About about;
+    TooltipWindow tips{this,350};
+    std::shared_ptr<Render> view;
+    Rectangle<int> wave{40,174,1120,280};
+    TextButton& btn(String id){return *buttons.at(id);}
+    void add(String id,int x,int y,int w,std::function<void()> fn,String hint={}){
+        auto& b=buttons[id];b=std::make_unique<TextButton>(id);
+        b->setBounds(x,y,w,y==77?52:30);b->onClick=fn;
+        b->setTooltip(hint.isEmpty()?id:hint);
+        b->setColour(TextButton::buttonColourId,Colour(0xff2c233a));
+        b->setColour(TextButton::buttonOnColourId,Colour(0xff704b99));
+        addAndMakeVisible(*b);
+    }
+    void mark(String id,bool on){btn(id).setToggleState(on,dontSendNotification);}
+    Paint& fx(){return selected>=0?p.regions[size_t(selected)]:defaults[brush];}
+    void checkpoint(){
+        if(undo.size()>=24)undo.erase(undo.begin());
+        undo.push_back(p);redo.clear();
+    }
+    void publish(){
+        e.submit(p);version=e.version();message.clear();refresh();
+    }
+    void resetSelection(){selected=clip=-1;from=to=0;anchor=-1;}
+    void history(std::vector<Project>& src,std::vector<Project>& dst){
+        if(src.empty())return;
+        dst.push_back(p);p=src.back();src.pop_back();resetSelection();publish();
+    }
+    void refresh(){
+        auto& r=fx();
+        for(int i=0;i<6;i++){
+            auto& s=knobs[i];auto& a=params[brush][i];
+            s.setVisible(!brush||i!=5);
+            s.setRange(a.lo,a.hi,a.step);s.setTextValueSuffix(a.unit);
+            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(a.name);
+            s.setValue(r.v[i],dontSendNotification);
+            s.setColour(Slider::rotarySliderFillColourId,brush?red:violet);
+        }
+        btn("MODE").setVisible(brush==1);btn("MODE").setButtonText(r.v[5]?"DARK":"CLEAN");
+        mark("BACKVERB",!brush);mark("DEMON",brush);mark("SELECT",select);mark("PAINT",!select);
+        mark("NORM",p.norm);mark("LAYERS",layers);
+        btn("UNDO").setEnabled(!undo.empty());btn("REDO").setEnabled(!redo.empty());
+        btn("DELETE").setEnabled(selected>=0||clip>=0);btn("SPLIT").setEnabled(clip>=0);
+        btn("ORDER").setEnabled(selected>=0&&p.regions.size()>1);
+        repaint();
+    }
+    Panel(Processor& proc):e(proc.engine),p(e.snapshot()),version(e.version()),about(proc.family){
+        setSize(1200,720);
+        add("POWER",440,24,80,[this]{e.power=!e.power;e.stop();e.sync=false;});
+        add("OPEN",528,24,76,[this]{choose(0);},"Open WAV or .dissonance");
+        add("SAVE",612,24,72,[this]{choose(1);},"Save portable .dissonance session");
+        add("UNDO",692,24,72,[this]{history(undo,redo);});
+        add("REDO",772,24,72,[this]{history(redo,undo);});
+        add("LAYERS",852,24,92,[this]{layers=!layers;refresh();},"Compact / layers");
+        add("SETTINGS",952,24,108,[this]{settings();});
+        add("ABOUT",1068,24,92,[this]{about.setVisible(true);about.grabKeyboardFocus();});
+        StringArray names{"BACKVERB","STUFFERVOX","THROWVOX","DEMON","OCTAVE UP"};
+        for(int i=0;i<5;i++){
+            bool locked=i!=0&&i!=3;
+            String id=names[i]+(locked?"  /  LOCKED":"");
+            add(id,40+i*226,77,216,[this,i]{brush=i==3;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
+            btn(id).setEnabled(!locked);
+        }
+        btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
+        add("CAPTURE",40,490,98,[this]{record();},"Record mixer input, press again to finish");
+        add("PLAY",144,490,70,[this]{if(!e.recording&&!e.busy()){e.sync=false;e.play();}});
+        add("PAUSE",220,490,75,[this]{e.playing=false;e.sync=false;});
+        add("STOP",301,490,65,[this]{if(e.recording)record();e.sync=false;e.stop();});
+        add("WET",372,490,70,[this]{e.dry=!e.dry;},"Switch dry / wet monitor");
+        add("SYNC",448,490,70,[this]{if(!e.recording){e.stop();e.sync=!e.sync;}},"Follow host from project zero");
+        add("NORM",524,490,78,[this]{checkpoint();p.norm=!p.norm;publish();},"Normalize source peak before effects");
+        add("SELECT",608,490,76,[this]{select=true;refresh();});
+        add("PAINT",690,490,70,[this]{select=false;refresh();});
+        add("CLEAR FX",766,490,92,[this]{checkpoint();p.regions.clear();resetSelection();publish();});
+        add("WAV",864,490,72,[this]{exportMenu(false);},"Save processed WAV");
+        add("DRAG OUT",942,490,118,[this]{exportMenu(true);},"Choose range and tails, then drag the prepared WAV");
+        add("NEW",1066,490,94,[this]{checkpoint();p=Project{};e.stop();resetSelection();publish();},"Clear the session (undoable)");
+        add("SPLIT",40,532,70,[this]{split();});
+        add("DELETE",116,532,80,[this]{removeSelection();});
+        add("ORDER",202,532,84,[this]{
+            if(selected<0)return;
+            checkpoint();auto r=fx();p.regions.erase(p.regions.begin()+selected);
+            if(selected==0){p.regions.push_back(r);selected=int(p.regions.size())-1;}
+            else {p.regions.insert(p.regions.begin(),r);selected=0;}publish();
+        },"Move selected region to first or last processing position");
+        add("-",970,532,50,[this]{zoom=jmax(1,zoom/2);navigation();});
+        add("+",1026,532,50,[this]{zoom=jmin(64,zoom*2);navigation();});
+        add("FIT",1082,532,78,[this]{zoom=1;navigation();});
+        add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();fx().v[5]=fx().v[5]?0:1;publish();});
+        addAndMakeVisible(scroll);scroll.setBounds(40,455,1120,28);
+        scroll.setSliderStyle(Slider::LinearHorizontal);scroll.setTextBoxStyle(Slider::NoTextBox,false,0,0);
+        scroll.onValueChange=[this]{pan=int(scroll.getValue());repaint();};
+        for(int i=0;i<6;i++){
+            auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+152*i,608,142,96);
+            s.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s.setTextBoxStyle(Slider::TextBoxBelow,false,104,21);
+            s.setColour(Slider::textBoxOutlineColourId,Colours::transparentBlack);
+            s.onDragStart=[this]{gesture=true;if(selected>=0)checkpoint();};
+            s.onDragEnd=[this]{gesture=false;};
+            s.onValueChange=[this,i]{
+                if(selected>=0&&!gesture)checkpoint();
+                fx().v[i]=float(knobs[i].getValue());
+                if(selected>=0){e.submit(p);version=e.version();btn("UNDO").setEnabled(true);btn("REDO").setEnabled(false);}
+            };
+        }
+        btn("DRAG OUT").addMouseListener(this,false);
+        addChildComponent(about);about.setBounds(getLocalBounds());about.setVisible(!proc.family.activated);
+        refresh();startTimerHz(24);
+    }
+    void timerCallback()override{
+        if(version!=e.version()){p=e.snapshot();version=e.version();resetSelection();undo.clear();redo.clear();refresh();}
+        auto next=e.view();
+        if(view!=next){view=next;navigation();}
+        if(e.recording&&e.count>=e.capture.getNumSamples())record();
+        mark("CAPTURE",e.recording);mark("PLAY",e.playing);mark("SYNC",e.sync);mark("POWER",e.power);
+        btn("WET").setButtonText(e.dry?"DRY":"WET");mark("WET",!e.dry);
+        repaint();
+    }
+    int lead()const{return view?view->lead:0;}
+    int total()const{return jmax(1,p.size()+lead());}
+    int span()const{return jmax(1,total()/zoom);}
+    int at(int x)const{return pan-lead()+roundToInt(jlimit(0.,1.,(x-40)/1120.)*span());}
+    float px(int sample)const{return 40+1120.f*(sample+lead()-pan)/span();}
+    void navigation(){
+        int last=total()-span();pan=jlimit(0,last,pan);
+        scroll.setRange(0,jmax(1,last),1);scroll.setValue(pan,dontSendNotification);scroll.setEnabled(last>0);
+    }
+    void record(){
+        if(!e.recording){
+            if(p.size()&&p.rate!=int(e.host.load())){message="Start a new session for this host rate";return;}
+            if(p.size()>=limit||p.clips.size()>=256||!e.power){message="Check power and available space";return;}
+            e.startCapture(limit-p.size());return;
+        }
+        auto b=e.take();int n=e.count;
+        if(n<1){message="No input blocks received";return;}
+        if(!p.fits(p.size(),n)||p.clips.size()>=256||(p.size()&&p.rate!=e.captureRate)){message="Capture does not fit";return;}
+        checkpoint();p.rate=e.captureRate;b->setSize(2,n,true);
+        p.clips.push_back({b,p.size(),0,n});resetSelection();publish();
+    }
+    void choose(int action){
+        bool save=action!=0;
+        chooser=std::make_unique<FileChooser>(save?"Save":"Open",File{},action==2?"*.wav":save?"*.dissonance":"*.wav;*.dissonance");
+        chooser->launchAsync(FileBrowserComponent::canSelectFiles|(save?FileBrowserComponent::saveMode|FileBrowserComponent::warnAboutOverwriting:FileBrowserComponent::openMode),
+        [this,action](const FileChooser& fc){
+            auto f=fc.getResult();if(f==File{})return;
+            if(!action){load(f,p.size());return;}
+            auto dest=f.withFileExtension(action==2?"wav":"dissonance");
+            if(dest!=f&&dest.exists()){message="Choose a new name with extension";return;}
+            TemporaryFile temp(dest);bool ok=false;
+            if(action==1){
+                FileOutputStream out(temp.getFile());p.write(out);out.flush();ok=out.getStatus().wasOk();
+            }else ok=exportWav(temp.getFile());
+            message=ok&&temp.overwriteTargetFileWithTemporary()?"Saved":"Save failed";
+        });
+    }
+    bool isInterestedInFileDrag(const StringArray& paths)override{
+        return !about.isVisible()&&paths.size()==1&&(paths[0].endsWithIgnoreCase(".wav")||paths[0].endsWithIgnoreCase(".dissonance"));
+    }
+    void filesDropped(const StringArray& paths,int x,int y)override{
+        if(isInterestedInFileDrag(paths))load(File(paths[0]),p.size()&&wave.contains(x,y)?jmax(0,at(x)):p.size());
+    }
+    void load(File f,int start){
+        if(e.recording){message="Stop capture first";return;}
+        if(f.hasFileExtension("dissonance")){
+            FileInputStream in(f);auto next=Project::read(in);
+            if(!next){message="Invalid session";return;}
+            checkpoint();p=*next;e.stop();
+        }else{
+            AudioFormatManager fm;fm.registerBasicFormats();
+            std::unique_ptr<AudioFormatReader> r(fm.createReaderFor(f));
+            message="Invalid WAV or project too long";
+            if(!r||r->numChannels<1||r->numChannels>2||!(r->sampleRate>=8000&&r->sampleRate<=192000)||r->lengthInSamples<1||r->lengthInSamples>limit||p.clips.size()>=256)return;
+            int n=int(r->lengthInSamples);
+            if(!p.fits(start,n)){message="Overlap or length limit. Drop below wave to append";return;}
+            if(p.size()&&p.rate!=int(r->sampleRate)){message="Match session sample rate or use NEW";return;}
+            auto data=std::make_shared<Buffer>(2,n);
+            if(!r->read(data.get(),0,n,0,true,true))return;
+            if(r->numChannels==1)data->copyFrom(1,0,*data,0,0,n);
+            checkpoint();p.rate=int(r->sampleRate);p.clips.push_back({data,start,0,n});
+        }
+        resetSelection();zoom=1;publish();
+    }
+    bool includeTail=true,selectionOnly=false;
+    File pending;
+    void settings(){
+        PopupMenu menu;
+        menu.addSectionHeader("WAV export");
+        menu.addItem(24,"24-bit PCM",true,p.bits==24);
+        menu.addItem(32,"32-bit float",true,p.bits==32);
+        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("SETTINGS")),[safe=SafePointer<Panel>(this)](int id){
+            if(safe&&id){safe->p.bits=id;safe->publish();}
+        });
+    }
+    bool exportWav(File file){
+        if(!view||e.busy()||view!=e.view()||!p.size())return false;
+        int a=selectionOnly?from:0,b=selectionOnly?to:p.size();
+        if(a>=b||b>p.size())return false;
+        if(includeTail)for(auto& r:p.regions)
+            if(r.a<b&&r.b>(selectionOnly?from:0))a=jmin(a,r.a-tail(r,p.rate));
+        std::unique_ptr<FileOutputStream> stream=file.createOutputStream();
+        if(!stream||!stream->openedOk())return false;
+        stream->setPosition(0);stream->truncate();
+        WavAudioFormat wav;
+        std::unique_ptr<AudioFormatWriter> writer(wav.createWriterFor(stream.get(),double(p.rate),2u,p.bits,{},0));
+        if(!writer)return false;
+        stream.release();
+        return writer->writeFromAudioSampleBuffer(view->wet,a+lead(),b-a)&&writer->flush();
+    }
+    void exportMenu(bool drag){
+        if(!p.size()||e.busy()||view!=e.view()){message="Load audio or wait for render";return;}
+        PopupMenu m;
+        m.addItem(1,"Full + tails");m.addItem(2,"Full / trim tails");
+        m.addItem(3,"Selection + tails",to>from);m.addItem(4,"Selection / trim tails",to>from);
+        m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn(drag?"DRAG OUT":"WAV")),
+        [safe=SafePointer<Panel>(this),drag](int id){
+            if(!safe||!id)return;
+            safe->includeTail=id%2==1;safe->selectionOnly=id>2;
+            if(!drag){safe->choose(2);return;}
+            auto dir=File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("VOXPAINT Exports");
+            if(dir.createDirectory().failed()){safe->message="Cannot create export folder";return;}
+            auto f=dir.getNonexistentChildFile("VOXPAINT",".wav");
+            if(safe->exportWav(f)){safe->pending=f;safe->message="Drag READY WAV into your DAW";safe->btn("DRAG OUT").setButtonText("READY WAV");}
+            else safe->message="WAV export failed";
+        });
+    }
+    void split(){
+        if(clip<0||p.clips.size()>=256)return;
+        auto c=p.clips[clip];int n=e.position-c.at;
+        if(n<=0||n>=c.length){message="Seek within the clip first";return;}
+        checkpoint();p.clips[clip].length=n;p.clips.push_back({c.data,c.at+n,c.offset+n,c.length-n});publish();
+    }
+    void editClip(int a,int b,int offset){
+        auto old=p.clips[clip];
+        if(b<=a||!p.fits(a,b-a,clip)||offset<0||offset+b-a>old.data->getNumSamples()){message="Invalid edit or overlap";return;}
+        checkpoint();p.clips[clip]={old.data,a,offset,b-a};
+        int delta=a-old.at+old.offset-offset;
+        for(auto& r:p.regions)if(r.a>=old.at&&r.b<=old.end()){
+            r.a=jmax(a,r.a+delta);r.b=jmin(b,r.b+delta);
+        }
+        prune();publish();
+    }
+    void prune(){
+        auto& rs=p.regions;
+        for(auto& r:rs)r.b=jmin(p.size(),r.b);
+        rs.erase(std::remove_if(rs.begin(),rs.end(),[](auto& r){return r.a>=r.b;}),rs.end());
+        resetSelection();
+    }
+    void removeSelection(){
+        if(selected<0&&clip<0)return;
+        checkpoint();
+        if(selected>=0)p.regions.erase(p.regions.begin()+selected);
+        else{
+            auto c=p.clips[clip];p.clips.erase(p.clips.begin()+clip);
+            for(auto& r:p.regions)if(r.a>=c.at&&r.b<=c.end())r.b=r.a;
+        }
+        prune();publish();
+    }
+    void mouseDown(const MouseEvent& ev)override{
+        if(ev.eventComponent!=this)return;
+        if(!p.size())return;
+        if(ev.y>=134&&ev.y<174){e.seek(at(ev.x));return;}
+        if(!wave.contains(ev.getPosition()))return;
+        anchor=tip=jlimit(0,p.size(),at(ev.x));hit=0;
+        selected=clip=-1;
+        if(select&&!ev.mods.isShiftDown()){
+            if(ev.y<414){
+                for(int i=int(p.regions.size())-1;i>=0;i--){
+                    auto& r=p.regions[i];
+                    if(anchor<r.a||anchor>r.b)continue;
+                    if(layers&&ev.y<220&&r.fx!=(ev.y>=197))continue;
+                    selected=i;brush=r.fx;from=r.a;to=r.b;break;
+                }
+            }
+            if(selected<0)for(int i=0;i<int(p.clips.size());i++){
+                auto& c=p.clips[i];
+                if(anchor>=c.at&&anchor<c.end()){clip=i;from=c.at;to=c.end();break;}
+            }
+            if(selected>=0||clip>=0)hit=std::abs(px(from)-ev.x)<7?1:std::abs(px(to)-ev.x)<7?2:3;
+        }
+        refresh();
+    }
+    void mouseDrag(const MouseEvent& ev)override{
+        if(ev.eventComponent==&btn("DRAG OUT")&&pending.existsAsFile()&&ev.getDistanceFromDragStart()>5){
+            StringArray paths{pending.getFullPathName()};pending=File{};
+            btn("DRAG OUT").setButtonText("DRAG OUT");
+            DragAndDropContainer::performExternalDragDropOfFiles(paths,false,this);return;
+        }
+        if(anchor>=0){tip=jmax(0,at(ev.x));repaint();}
+    }
+    void mouseUp(const MouseEvent& ev)override{
+        if(anchor<0)return;
+        int start=anchor;anchor=-1;
+        if(ev.getDistanceFromDragStart()<3){e.seek(at(ev.x));return;}
+        int d=tip-start;
+        if(select&&hit){
+            int a=hit==2?from:from+d,b=hit==1?to:to+d;
+            if(clip>=0)editClip(a,b,p.clips[clip].offset+(hit==1?d:0));
+            else if(selected>=0&&a>=0&&a<b&&b<=p.size()){checkpoint();fx().a=a;fx().b=b;from=a;to=b;publish();}
+            return;
+        }
+        tip=jmin(p.size(),tip);from=jmin(start,tip);to=jmax(start,tip);
+        if(!select&&to>from&&p.regions.size()<256){
+            checkpoint();auto r=defaults[brush];r.a=from;r.b=to;p.regions.push_back(r);
+            selected=int(p.regions.size())-1;publish();
+        }
+    }
+    void paint(Graphics& g)override{
+        g.fillAll(Colour(0xff100d17));
+        auto text=[&](String s,int x,int y,int w,float size=14.f){
+            g.setFont(size);g.drawText(s,x,y,w,26,Justification::centred);
+        };
+        g.drawImage(logo,Rectangle<float>(13,0,234,76));
+        g.setColour(violet);text("VOXPAINT",220,13,165,25);text("S P I Z D I L   E D I T I O N",220,36,165,10);
+        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A02",368,24,68,12);
+        g.setColour(Colour(0xff191423));g.fillRoundedRectangle(wave.toFloat(),12);
+        for(int i=0;i<=8;i++){
+            int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,143,80,12);
+            g.setColour(Colour(0xff322840));g.drawVerticalLine(x,174,454);
+        }
+        g.saveState();g.reduceClipRegion(wave);
+        auto area=[&](int a,int b,int y,int h){return Rectangle<float>(px(a),float(y),jmax(1.f,px(b)-px(a)),float(h));};
+        int index=0;
+        for(auto& r:p.regions){
+            auto c=r.fx?red:violet;
+            g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,174,240));
+            g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));
+            g.setColour(c.withAlpha(.8f));float dash[]{3,5};
+            for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),174,px(x),414),dash,2);
+            auto bar=area(r.a,r.b,177+r.fx*(layers?21:6),layers?18:4);
+            g.fillRoundedRectangle(bar,2);
+            if(layers){g.setColour(Colours::black);g.drawText(String(index+1)+(r.fx?" DEMON":" BACKVERB"),bar,Justification::centred);}
+            index++;
+        }
+        if(view&&!view->peaks.empty()){
+            float mid=316;
+            for(int k=0;k<6;k++){
+                Path path;
+                for(int side:{-1,1})for(int j=0;j<1120;j+=2){
+                    int i=side<0?j:1119-j;
+                    float value=0;
+                    int radius=7+2*k;
+                    for(int d=-radius;d<=radius;d++){
+                        int bin=jlimit(0,16383,int((double(pan)+span()*(i+d)/1120.)*16384/total()));
+                        value+=view->peaks[bin]*(radius+1-std::abs(d));
+                    }
+                    float amp=jmin(1.f,std::sqrt(value)/float(radius+1));
+                    float y=mid+side*amp*(96-k*14);
+                    if(j==0&&side<0)path.startNewSubPath(40.f+i,y);else path.lineTo(40.f+i,y);
+                }
+                path.closeSubPath();g.setColour(violet.withAlpha(.055f));g.fillPath(path);
+                g.setColour(violet.brighter(.17f).withAlpha(.83f));g.strokePath(path,PathStrokeType(1.15f));
+            }
+        }
+        for(int i=0;i<int(p.clips.size());i++){
+            auto& c=p.clips[i];auto box=area(c.at,c.end(),418,28);
+            g.setColour(i==clip?violet:Colour(0xff453657));g.fillRoundedRectangle(box.reduced(1),5);
+            g.setColour(i==clip?Colours::black:Colours::white);g.drawText("CLIP "+String(i+1),box,Justification::centred);
+        }
+        if(!p.size()){g.setColour(violet);text("DROP WAV   /   CAPTURE",300,300,600,23);}
+        if(anchor>=0||to>from){
+            g.setColour(Colours::white.withAlpha(.1f));
+            g.fillRect(anchor>=0?area(jmin(anchor,tip),jmax(anchor,tip),174,240):area(from,to,174,240));
+        }
+        g.setColour(Colours::white);g.drawVerticalLine(int(px(e.position)),174,454);g.restoreState();
+        g.setColour(muted);
+        String state=e.recording?"REC  "+String(double(e.count)/e.captureRate,2):e.busy()?String("Rendering..."):message.isNotEmpty()?message:
+            String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
+        text(state,290,534,670);
+        g.setColour(Colour(0xff21192d));g.fillRoundedRectangle(40,575,1120,136,14);
+        g.setColour(brush?red:violet);text(brush?"DEMON":"BACKVERB",45,590,180,20);
+        text(selected>=0?"REGION "+String(selected+1):"NEW BRUSH",45,615,180,12);
+        for(int i=0;i<(brush?5:6);i++)text(params[brush][i].name,242+152*i,581,142,13);
+    }
+};
+struct Editor final:AudioProcessorEditor {
+    Panel panel;
+    Editor(Processor& p):AudioProcessorEditor(p),panel(p){
+        addAndMakeVisible(panel);setResizable(true,true);setResizeLimits(800,480,2400,1440);
+        getConstrainer()->setFixedAspectRatio(1200./720);setSize(1200,720);
+    }
+    void resized()override{panel.setTransform(AffineTransform::scale(getWidth()/1200.f));}
+};
+}

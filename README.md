@@ -1,8 +1,8 @@
 # DISSONANCE VOXPAINT — SPIZDIL EDITION
 
-> **UI ALPHA 01 · source preview.** The plugin passes live input through unchanged. Drop one mono/stereo WAV (up to 12 million frames) from disk, choose BACKVERB or DEMON, then drag across the waveform. Click COMPACT to toggle lanes. Undo/Redo edits the region history. A new drop replaces the previous display and all regions. Only the waveform envelope is retained in memory. No playback, DSP, capture, persistence or export yet.
+> **ALPHA 02 · 0.2.0** — [Installation, activation, controls and limits](docs/ALPHA02.md). [Builds](../../actions). Sections below describe product targets. Current state embeds audio. Host QA pending.
 
-Build with CMake 3.22+ and a C++17 toolchain. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, then `cmake --build build --config Release` and `ctest --test-dir build -C Release`. Configuration downloads JUCE 8.0.6. [Waveform reference](docs/design/matrix.webp).
+Build with CMake 3.24+ and a C++17 toolchain. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, then `cmake --build build --config Release` and `ctest --test-dir build -C Release`. Configuration downloads JUCE 8.0.6, Signalsmith Stretch, and pinned DISSONANCE family assets with Python 3. [Waveform reference](docs/design/matrix.webp).
 
 ## Product targets
 

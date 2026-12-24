@@ -1,41 +1,124 @@
 #pragma once
-#include <juce_audio_utils/juce_audio_utils.h>
+#include "../DSP/Render.h"
+#include <condition_variable>
+#include <thread>
+#include <mutex>
+
 namespace vox {
 class PlaybackEngine {
-    juce::CriticalSection lock;
-    juce::AudioBuffer<float> audio;
-    double sourceRate=44100, hostRate=44100, cursor=0;
-    bool playing=false;
-    std::atomic<int> visible{0};
-    std::atomic<bool> active{false};
-public:
-    void prepare(double rate) { const juce::ScopedLock guard(lock); hostRate=rate>0?rate:44100; }
-    void load(juce::AudioBuffer<float>&& data,double rate) {
-        const juce::ScopedLock guard(lock);
-        audio=std::move(data); sourceRate=rate; cursor=0; playing=false; active=false; visible=0;
-    }
-    void play() { const juce::ScopedLock guard(lock); if(audio.getNumSamples()==0)return; if(cursor>=audio.getNumSamples())cursor=0; playing=true; active=true; }
-    void pause() { const juce::ScopedLock guard(lock); playing=false; active=false; }
-    void stop() { const juce::ScopedLock guard(lock); playing=false; active=false; cursor=0; visible=0; }
-    bool isPlaying() const { return active.load(); }
-    int position() const { return visible.load(); }
-    void process(juce::AudioBuffer<float>& out) {
-        const juce::ScopedTryLock guard(lock);
-        if(!guard.isLocked() || !playing) return;
-        out.clear();
-        const int n=audio.getNumSamples();
-        for(int i=0;i<out.getNumSamples();++i) {
-            if(cursor>=n){playing=false;active=false;break;}
-            int a=int(cursor), b=juce::jmin(a+1,n-1);
-            float f=float(cursor-a);
-            for(int c=0;c<out.getNumChannels();++c) {
-                int ch=juce::jmin(c,audio.getNumChannels()-1);
-                float x=audio.getSample(ch,a), y=audio.getSample(ch,b);
-                out.setSample(c,i,x+(y-x)*f);
+    std::mutex model;
+    std::condition_variable change;
+    Project project;
+    bool quit=false;
+    std::atomic<int> revision{0},ready{0};
+    CriticalSection audio;
+    std::shared_ptr<Render> current;
+    double cursor=0;
+
+    void run(){
+        std::unique_lock<std::mutex> guard(model);
+        for(;;){
+            change.wait(guard,[&]{return quit||ready!=revision.load();});
+            if(quit)return;
+            int version=revision;
+            Project copy=project;
+            guard.unlock();
+            std::shared_ptr<Render> result;
+            try { result=std::make_shared<Render>(copy); } catch(...) {}
+            guard.lock();
+            if(version==revision){
+                const ScopedLock swap(audio);
+                bool reset=!current||!result||current->rate!=result->rate||
+                    current->wet.getNumSamples()-current->lead!=copy.size();
+                if(reset){cursor=result?-result->lead:0; playing=false;}
+                else if(cursor<0) cursor=-result->lead;
+                current.swap(result);
+                position=int(cursor);
+                ready=version;
             }
-            cursor+=sourceRate/hostRate;
         }
-        visible=int(juce::jmin(cursor,double(n)));
+    }
+public:
+    std::atomic<bool> playing{false},dry{false},sync{false},power{true};
+    std::atomic<int> position{0},count{0};
+    std::atomic<double> bpm{0},host{44100};
+    Buffer capture;
+    int captureRate=0;
+    std::atomic<bool> recording{false};
+private:
+    std::thread worker;
+public:
+    PlaybackEngine():worker([this]{run();}){}
+    ~PlaybackEngine(){
+        {std::lock_guard<std::mutex> g(model);quit=true;}
+        change.notify_one();worker.join();
+    }
+    Project snapshot(){std::lock_guard<std::mutex> g(model);return project;}
+    int version()const{return revision;}
+    bool busy() const{return ready!=revision.load();}
+    void submit(const Project& p){
+        {std::lock_guard<std::mutex> g(model);project=p;++revision;}
+        change.notify_one();
+    }
+    std::shared_ptr<Render> view(){const ScopedLock g(audio);return current;}
+    void seek(int at){
+        const ScopedLock g(audio);cursor=at;position=at;
+    }
+    void stop(){playing=false;auto v=view();seek(v?-v->lead:0);}
+    void play(){
+        const ScopedLock g(audio);
+        if(!current||!current->wet.getNumSamples())return;
+        if(cursor+current->lead>=current->wet.getNumSamples())cursor=-current->lead;
+        playing=true;
+    }
+    void startCapture(int n){
+        if(n<1||recording)return;
+        Buffer temp(2,n);
+        const ScopedLock g(audio);
+        capture=std::move(temp);captureRate=int(host.load());count=0;
+        playing=false;sync=false;recording=true;
+    }
+    std::shared_ptr<Buffer> take(){
+        const ScopedLock g(audio);
+        recording=false;
+        return std::make_shared<Buffer>(std::move(capture));
+    }
+    void process(Buffer& out,AudioPlayHead* head){
+        auto time=head?head->getPosition():Optional<AudioPlayHead::PositionInfo>{};
+        if(time&&time->getBpm())bpm=*time->getBpm();
+        if(!power)return;
+        const ScopedTryLock guard(audio);
+        if(!guard.isLocked()){if(playing||sync)out.clear();return;}
+        if(recording){
+            int start=count,n=jmin(out.getNumSamples(),capture.getNumSamples()-start);
+            if(n>0&&captureRate==int(host.load())){
+                for(int c=0;c<2;c++)capture.copyFrom(c,start,out,jmin(c,out.getNumChannels()-1),0,n);
+                count=start+n;
+            }
+            return;
+        }
+        if(!current||!current->wet.getNumSamples())return;
+        auto& r=*current;
+        bool follow=sync;
+        if(follow){
+            if(!time||!time->getIsPlaying()||!time->getTimeInSamples())return;
+            cursor=double(*time->getTimeInSamples())*r.rate/host.load();
+        }else if(!playing)return;
+        auto& src=dry?r.dry:r.wet;
+        out.clear();
+        int n=src.getNumSamples();
+        double step=r.rate/host.load();
+        for(int i=0;i<out.getNumSamples();++i,cursor+=step){
+            double pos=cursor+r.lead;
+            if(pos<0)continue;
+            if(pos>=n){playing=false;break;}
+            int a=int(pos),b=jmin(a+1,n-1);
+            for(int c=0;c<out.getNumChannels();c++){
+                auto* x=src.getReadPointer(c);
+                out.setSample(c,i,x[a]+float(pos-a)*(x[b]-x[a]));
+            }
+        }
+        position=int(jlimit(double(-r.lead),double(n-r.lead),cursor));
     }
 };
 }
