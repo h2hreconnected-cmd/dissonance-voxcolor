@@ -1,7 +1,7 @@
 #pragma once
 #include "About.h"
 namespace vox {
-struct Panel final:Component,FileDragAndDropTarget,private Timer {
+struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     PlaybackEngine& e;
     Project p;
     std::vector<Project> undo,redo;

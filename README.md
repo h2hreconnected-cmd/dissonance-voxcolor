@@ -18,7 +18,7 @@ Build with CMake 3.24+ and a C++17 toolchain. Run `cmake -S . -B build -DCMAKE_B
 | macOS | VST3 | FL Studio | Planned; validation required |
 | macOS | AU | Logic Pro | Planned; validation required |
 
-The intended technology stack is C++ / JUCE / CMake, with a shared cross-platform DSP/UI codebase. No specific host or OS version is claimed compatible until tested. A macOS installer and a Windows installer/package are planned, not yet available.
+The intended technology stack is C++ / JUCE / CMake, with a shared cross-platform DSP/UI codebase. No specific host or OS version is claimed compatible until tested. The macOS installer preview and Windows VST3 package are built by CI.
 
 ## Approved design standard
 
@@ -68,14 +68,14 @@ Direct mouse drag-and-drop from the DAW Playlist is a **host-integration goal**,
 - Target: peak normalization to 0 dBFS **before** the paint FX chain; the post-FX signal is not guaranteed to remain at 0 dBFS.
 - Display should react to normalized envelope; preserve session state and undo/redo.
 
-## FX engine — ALPHA 01 scope
+## FX engine — ALPHA 02 scope
 
-| Effector | Design status | ALPHA 01 scope |
+| Effector | Design status | ALPHA 02 scope |
 | --- | --- | --- |
-| **BACKVERB** | Approved concept | Implement |
+| **BACKVERB** | Approved concept | Implemented |
 | **STUFFERVOX** | Deferred | Visible, locked |
 | **THROWVOX** | Deferred | Visible, locked |
-| **DEMON** | Approved concept | Implement |
+| **DEMON** | Approved concept | Implemented |
 | **OCTAVE UP** | Deferred | Visible, locked |
 
 Locked effectors are non-interactive and must not process audio; show a brief future-update tooltip.
@@ -167,7 +167,7 @@ The plugin is intended to reuse the existing DISSONANCE licensing system, subjec
 
 ## Project status
 
-**UI prototype in development.** DAW validation pending.
+**Functional alpha in development.** DAW validation pending.
 
 ---
 

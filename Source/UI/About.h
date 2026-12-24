@@ -1,6 +1,6 @@
 #pragma once
 namespace vox {
-struct About final:Component{
+struct About final:juce::Component{
     Family& family;
     TextButton close{"CLOSE"},activate{"ACTIVATE"},contact{"SOUNDCLOUD"},copy{"COPY VERSION"};
     TextEditor key;
