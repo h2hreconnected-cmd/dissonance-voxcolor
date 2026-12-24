@@ -11,9 +11,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - if: runner.os == 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - if: runner.os != 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash -n installer/macos/Install.command
+          cp installer/macos/Install.command installer/macos/README.md build/Voxpaint_artefacts/Release/
+          cd build/Voxpaint_artefacts/Release
+          chmod +x Install.command
+          find VST3 AU -type f -exec shasum -a 256 {} + > SHA256SUMS
       - run: cmake -E tar cfv ../../../VOXPAINT.zip --format=zip .
         working-directory: build/Voxpaint_artefacts/Release
       - uses: actions/upload-artifact@v4
