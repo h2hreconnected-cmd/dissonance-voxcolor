@@ -1,0 +1,22 @@
+name: VOXPAINT UI Alpha
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 3
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: cmake -E tar cfv ../../../VOXPAINT.zip --format=zip .
+        working-directory: build/Voxpaint_artefacts/Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VOXPAINT-${{ matrix.os }}
+          path: VOXPAINT.zip

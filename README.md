@@ -1,6 +1,10 @@
 # DISSONANCE VOXPAINT — SPIZDIL EDITION
 
-> **Development status: DESIGN / PRE-ALPHA.** This repository currently documents the approved product specification. There is no playable plugin build or completed DSP implementation yet.
+> **UI ALPHA 01 · source preview.** The plugin passes live input through unchanged. Drop one mono/stereo WAV (up to 12 million frames) from disk, choose BACKVERB or DEMON, then drag across the waveform. Click COMPACT to toggle lanes. Undo/Redo edits the region history. A new drop replaces the previous display and all regions. Only the waveform envelope is retained in memory. No playback, DSP, capture, persistence or export yet.
+
+Build with CMake 3.22+ and a C++17 toolchain. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, then `cmake --build build --config Release` and `ctest --test-dir build -C Release`. Configuration downloads JUCE 8.0.6. [Waveform reference](docs/design/matrix.webp).
+
+## Product targets
 
 **DISSONANCE VOXPAINT** is a visual vocal-effects workstation designed to run inside a DAW. Import audio into a unified timeline, paint effects on selected regions, audition the result, and export processed WAV audio back to the DAW.
 
@@ -18,7 +22,7 @@ The intended technology stack is C++ / JUCE / CMake, with a shared cross-platfor
 
 ## Approved design standard
 
-The **VOX MATRIX WAVEFORM STANDARD v1.0** is the visual benchmark, based on the approved concept reference (not yet committed as an asset).
+The **VOX MATRIX WAVEFORM STANDARD v1.0** is the visual benchmark, based on the approved concept reference (see linked reference).
 
 - Minimal, dark graphite-purple design; spacious, restrained controls rather than a crowded gothic/neon interface.
 - Central, lively, horizontally scrollable **VOX MATRIX** rendered as a smooth, layered lavender/purple waveform with translucent nested contours. The displayed envelope must be driven by the *actual audio*, remain responsive to dynamics and transients, and should not turn into a generic jagged waveform.
@@ -29,7 +33,7 @@ The **VOX MATRIX WAVEFORM STANDARD v1.0** is the visual benchmark, based on the 
 - Proportional UI scaling; consistent controls and delayed tooltips (350 ms target).
 - Main editing tools: **SELECT** and **PAINT**. Region move/resize/delete, undo/redo, and independent region parameters are part of the intended workflow.
 
-**Important:** These are approved UX/design targets, not a claim that a functioning renderer exists. The original visual reference should be added to `docs/design/` before pixel-level design QA.
+**Important:** These are approved UX/design targets, not a claim that a functioning renderer exists. Compare the renderer with the reference during visual QA.
 
 ## Audio workflow
 
@@ -144,7 +148,7 @@ The **ABOUT** window is planned to follow the DISSONANCE family aesthetic (wordm
 
 The plugin is intended to reuse the existing DISSONANCE licensing system, subject to integration and legal/technical checks. Do not publish production keys or private activation details.
 
-## Roadmap (not yet implemented)
+## Roadmap (in progress)
 
 1. **Design lock:** commit approved waveform reference, final UI states and ABOUT mock-up.
 2. **UI Alpha:** JUCE UI shell, selectable tools, timeline, live waveform renderer, compact/layers and region interaction.
@@ -163,7 +167,7 @@ The plugin is intended to reuse the existing DISSONANCE licensing system, subjec
 
 ## Project status
 
-**In development — specification stage.** No working binaries, installers, audio QA results or published compatibility guarantees at this time.
+**UI prototype in development.** DAW validation pending.
 
 ---
 
