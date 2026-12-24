@@ -1,4 +1,4 @@
-name: VOXPAINT Alpha 02
+name: VOXPAINT Alpha 03 QA
 on: [push, workflow_dispatch]
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - if: runner.os != 'macOS'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - shell: bash
-        run: cp docs/ALPHA02.md build/Voxpaint_artefacts/Release/ALPHA02.md
+        run: printf '%s\n' 'DISSONANCE VOXPAINT 0.3.0 ALPHA 03 — QA candidate; DAW and clean activation validation pending.' > build/Voxpaint_artefacts/Release/ALPHA03.md
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
       - if: runner.os == 'macOS'
@@ -50,24 +50,5 @@ jobs:
         working-directory: build/Voxpaint_artefacts/Release
       - uses: actions/upload-artifact@v4
         with:
-          name: VOXPAINT-${{ matrix.os }}
+          name: VOXPAINT-0.3.0-QA-${{ matrix.os }}
           path: VOXPAINT.zip
-  preview:
-    if: github.ref == 'refs/heads/main' && github.sha == github.event.after && contains(github.event.head_commit.message, '[alpha02]')
-    needs: plugin
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: bundles
-      - name: Publish tested preview
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mv bundles/VOXPAINT-windows-latest/VOXPAINT.zip VOXPAINT-0.2.0-Windows.zip
-          mv bundles/VOXPAINT-macos-latest/VOXPAINT.zip VOXPAINT-0.2.0-macOS.zip
-          for archive in *.zip; do unzip -tq "$archive"; done
-          sha256sum *.zip > SHA256SUMS
-          gh release create v0.2.0-alpha.2 *.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "DISSONANCE VOXPAINT · ALPHA 02" --notes "Windows VST3 and macOS VST3 / AU. Requires a DISSONANCE licence. See ALPHA02.md inside each ZIP. DAW validation pending. macOS preview is not notarized."
