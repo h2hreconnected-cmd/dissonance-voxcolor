@@ -31,7 +31,7 @@ for format in $formats; do
   [[ -d "$src" ]] || { echo "Missing $src"; exit 1; }
   /usr/bin/shasum -a 256 -c SHA256SUMS
   exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$src/Contents/Info.plist")
-  /usr/bin/lipo -verify_arch "$(uname -m)" "$src/Contents/MacOS/$exe"
+  /usr/bin/lipo "$src/Contents/MacOS/$exe" -verify_arch "$(uname -m)"
   mkdir -p "$base/$folder"
   stage=$(mktemp -d "$base/$folder/.voxpaint.XXXXXX")
   if ! ditto "$src" "$stage/$name"; then rm -rf "$stage"; exit 1; fi

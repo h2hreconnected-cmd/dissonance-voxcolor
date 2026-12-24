@@ -26,7 +26,7 @@ jobs:
           for bundle in "$root"/AU/*.component "$root"/VST3/*.vst3; do
             codesign --force --sign - --timestamp=none "$bundle"
             codesign --verify --strict "$bundle"
-            lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/DISSONANCE VOXPAINT"
+            lipo "$bundle/Contents/MacOS/DISSONANCE VOXPAINT" -verify_arch x86_64 arm64
           done
           component="$HOME/Library/Audio/Plug-Ins/Components/DISSONANCE VOXPAINT.component"
           mkdir -p "$(dirname "$component")"
