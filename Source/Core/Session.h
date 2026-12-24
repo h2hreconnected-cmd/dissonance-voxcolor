@@ -32,6 +32,7 @@ struct Paint {
 struct Project {
     int rate=48000, bits=32;
     bool norm=false;
+    float inputDb=0,masterMix=100,outputDb=0;
     std::vector<Clip> clips;
     std::vector<Paint> regions;
     int size() const {int n=0; for(auto& c:clips)n=jmax(n,c.end());return n;}
@@ -42,7 +43,7 @@ struct Project {
         return true;
     }
     void write(OutputStream& out) const {
-        out.writeInt(0x56505835);out.writeInt(rate);out.writeInt(bits);out.writeBool(norm);
+        out.writeInt(0x56505836);out.writeInt(rate);out.writeInt(bits);out.writeBool(norm);out.writeFloat(inputDb);out.writeFloat(masterMix);out.writeFloat(outputDb);
         out.writeInt(int(clips.size()));
         for(auto& c:clips){
             out.writeInt(c.at);out.writeInt(c.length);
@@ -58,8 +59,9 @@ struct Project {
     }
     static std::optional<Project> read(InputStream& in){
         Project p;
-        int magic=in.readInt();if(magic!=0x56505832&&magic!=0x56505833&&magic!=0x56505834&&magic!=0x56505835)return {};
+        int magic=in.readInt();if(magic!=0x56505832&&magic!=0x56505833&&magic!=0x56505834&&magic!=0x56505835&&magic!=0x56505836)return {};
         p.rate=in.readInt();p.bits=in.readInt();p.norm=in.readBool();
+        if(magic==0x56505836){p.inputDb=in.readFloat();p.masterMix=in.readFloat();p.outputDb=in.readFloat();if(!(p.inputDb>=-24&&p.inputDb<=12&&p.outputDb>=-24&&p.outputDb<=12&&p.masterMix>=0&&p.masterMix<=100))return {};}
         if(p.rate<8000||p.rate>192000||(p.bits!=24&&p.bits!=32))return {};
         int count=in.readInt();
         if(count<0||count>256)return {};
@@ -75,17 +77,17 @@ struct Project {
         if(count<0||count>256)return {};
         while(count-->0){
             int a=in.readInt(),b=in.readInt(),fx=in.readInt();
-            if(a<0||a>=b||b>p.size()||(fx<0||fx>(magic==0x56505835?4:magic==0x56505834?3:magic==0x56505833?2:1)))return {};
+            if(a<0||a>=b||b>p.size()||(fx<0||fx>(magic>=0x56505835?4:magic==0x56505834?3:magic==0x56505833?2:1)))return {};
             Paint r(a,b,fx);
             for(int i=0;i<(fx==3?7:6);i++){
                 auto& spec=params[fx][i];float f=in.readFloat();
                 if(!(f>=float(spec.lo)&&f<=float(spec.hi)))return {};
                 r.v[i]=f;
             }
-            if((magic==0x56505834||magic==0x56505835)&&fx!=3)in.readFloat();
+            if((magic>=0x56505834)&&fx!=3)in.readFloat();
             if(magic!=0x56505832){r.bpm=in.readFloat();r.reverse=in.readBool();if(!(r.bpm>=20&&r.bpm<=400))return {};}
             
-            if(magic==0x56505834||magic==0x56505835){r.mode=in.readInt();if(r.mode<0||r.mode>(fx==4?1:2))return {};}
+            if(magic>=0x56505834){r.mode=in.readInt();if(r.mode<0||r.mode>(fx==4?1:2))return {};}
             p.regions.push_back(r);
         }
         if(in.readInt()!=0x454e4421)return {};
