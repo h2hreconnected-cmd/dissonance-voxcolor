@@ -117,10 +117,10 @@ inline void throwvox(Buffer& out,const Paint& r,int rate,int lead){
     }
 }
 inline int tail(const Paint& r,int rate){
-    return r.fx?0:int((r.v[2]+.001f*r.v[3])*rate);
+    return (r.fx||r.v[0]<=0)?0:int((r.v[2]+.001f*r.v[3])*rate);
 }
 inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
-    auto& v=r.v;
+    auto& v=r.v;if(v[0]<=0)return;
     int n=r.b-r.a, delay=int(rate*.001f*v[3]), end=lead+r.b;
     int len=n+tail(r,rate)-delay;
     Buffer rev(2,len);rev.clear();
@@ -158,12 +158,13 @@ struct Render {
         for(int c=0;c<2;c++)for(int i=0;i<dry.getNumSamples();i++){
             float& x=dry.getWritePointer(c)[i];
             if(!std::isfinite(x))x=0;
-            x=jlimit(-32.f,32.f,x);
+            
         }
-        float peak=dry.getNumSamples()?dry.getMagnitude(0,dry.getNumSamples()):0;
+        float peak=dry.getNumSamples()?jmax(dry.getMagnitude(0,dry.getNumSamples()),dry.getMagnitude(1,dry.getNumSamples())):0;
         if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
+            if((r.fx==1?r.v[4]:r.v[0])<=0)continue;
             if(r.fx==4)octaveUp(wet,r,rate,lead);
             else if(r.fx==3)throwvox(wet,r,rate,lead);
             else if(r.fx==2)stuffer(wet,r,rate,lead);
