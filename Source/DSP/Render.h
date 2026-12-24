@@ -2,8 +2,9 @@
 #include "../Core/Session.h"
 #include <signalsmith-stretch/signalsmith-stretch.h>
 namespace vox {
-inline float edge(int i,int n,int rate){
-    return jmin(1.f,float(jmin(i,n-1-i))/jmax(1,jmin(n/3,rate/200)));
+inline float edge(int i,int n,int rate,float ms=5){
+    if(ms<=0)return 1.f;
+    return jmin(1.f,float(jmin(i,n-1-i))/jmax(1,jmin(n/3,roundToInt(rate*ms*.001f))));
 }
 inline void demon(Buffer& out,const Paint& r,int rate,int lead){
     int n=r.b-r.a, pad=rate/5, total=n+2*pad;
@@ -28,7 +29,7 @@ inline void demon(Buffer& out,const Paint& r,int rate,int lead){
             float gain=1+v[2]*(v[5]?.11f:.035f);
             if(v[5])y=.68f*std::tanh(2*y*gain);
             else if(v[2]>0)y=std::tanh(y*gain)/std::sqrt(gain);
-            x+=(y-x)*v[4]*.01f*edge(i,n,rate);
+            x+=(y-x)*v[4]*.01f*edge(i,n,rate,r.fadeMs);
         }
     }
 }
@@ -50,7 +51,7 @@ inline void octaveUp(Buffer& out,const Paint& r,int rate,int lead){
     for(int i=0;i<n;i++){
         float a=shifted.getSample(0,pad+i),b=v[3]>0?other.getSample(1,pad+i):shifted.getSample(1,pad+i);
         float mid=(a+b)*.5f, width=v[4]*.01f,wet[2]={mid+(a-mid)*width,mid+(b-mid)*width};
-        float mix=v[0]*.01f*edge(i,n,rate);
+        float mix=v[0]*.01f*edge(i,n,rate,r.fadeMs);
         for(int c=0;c<2;c++){
             float x=out.getSample(c,pos+i);lp[c]+=coeff*(wet[c]-lp[c]);
             float y=r.mode==0?lp[c]:.5f*(x+lp[c]);
@@ -75,7 +76,7 @@ inline void stuffer(Buffer& out,const Paint& r,int rate,int lead){
         if(fade>0&&k<gate)env=jlimit(0.f,1.f,float(jmin(k,gate-1-k))/fade);
         float y=source.getSample(c,base+idx)*env*std::pow(1.f-r.v[3]*.01f,float(step%repeats));
         float x=source.getSample(c,i);
-        out.setSample(c,pos+i,x+(y-x)*r.v[0]*.01f*edge(i,n,rate));
+        out.setSample(c,pos+i,x+(y-x)*r.v[0]*.01f*edge(i,n,rate,r.fadeMs));
     }
 }
 inline int echoDelay(const Paint& r,int rate){
@@ -83,7 +84,7 @@ inline int echoDelay(const Paint& r,int rate){
     return jmax(1,roundToInt(rate*60.0/jlimit(20.f,400.f,r.bpm)*4/divisions[jlimit(0,3,int(r.v[1]))]));
 }
 inline int echoTail(const Paint& r,int rate){
-    if(r.fx!=3||r.v[0]<=0)return 0;
+    if(r.bypass||r.fx!=3||r.v[0]<=0)return 0;
     float fb=r.v[2]*.01f;
     int taps=fb<=0?1:jlimit(1,32,1+int(std::ceil(std::log(.001f)/std::log(fb))));
     return jmin(rate*12,echoDelay(r,rate)*taps);
@@ -99,8 +100,8 @@ inline void throwvox(Buffer& out,const Paint& r,int rate,int lead){
     float mix=r.v[0]*.01f,fb=r.v[2]*.01f,width=r.v[3]*.01f;
     for(int i=0;i<len;i++){
         int k=i%d;float a=delay.getSample(0,k),b=delay.getSample(1,k);
-        float x=i<n?src.getSample(0,i)*edge(i,n,rate):0;
-        float y=i<n?src.getSample(1,i)*edge(i,n,rate):0;
+        float x=i<n?src.getSample(0,i)*edge(i,n,rate,r.fadeMs):0;
+        float y=i<n?src.getSample(1,i)*edge(i,n,rate,r.fadeMs):0;
         if(r.mode==0)x=y=(x+y)*.5f;
         if(r.mode==2){float m=(x+y)*.5f;x=m;y=0;}
         delay.setSample(0,k,x+fb*(r.mode==2?b:a));
@@ -112,12 +113,12 @@ inline void throwvox(Buffer& out,const Paint& r,int rate,int lead){
         float duck=1-r.v[6]*.01f*jlimit(0.f,1.f,env*4);
         float fade=jlimit(0.f,1.f,float(len-1-i)/jmax(1,rate/50));
         for(int c=0;c<2;c++){hp[c]+=h*(wet[c]-hp[c]);lp[c]+=l*(wet[c]-hp[c]-lp[c]);
-            float dryGain=i<n?1-mix*edge(i,n,rate):1;
+            float dryGain=i<n?1-mix*edge(i,n,rate,r.fadeMs):1;
             out.setSample(c,pos+i,out.getSample(c,pos+i)*dryGain+lp[c]*mix*duck*fade);}
     }
 }
 inline int tail(const Paint& r,int rate){
-    return (r.fx||r.v[0]<=0)?0:int((r.v[2]+.001f*r.v[3])*rate);
+    return (r.bypass||r.fx||r.v[0]<=0)?0:int((r.v[2]+.001f*r.v[3])*rate);
 }
 inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
     auto& v=r.v;if(v[0]<=0)return;
@@ -125,7 +126,7 @@ inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
     int len=n+tail(r,rate)-delay;
     Buffer rev(2,len);rev.clear();
     for(int c=0;c<2;c++)
-        for(int i=0;i<n;i++) rev.setSample(c,i,out.getSample(c,end-1-i)*edge(i,n,rate));
+        for(int i=0;i<n;i++) rev.setSample(c,i,out.getSample(c,end-1-i)*edge(i,n,rate,r.fadeMs));
     Reverb reverb;
     Reverb::Parameters p;
     p.roomSize=.01f*v[1];p.wetLevel=.45f;p.dryLevel=0;p.damping=.35f;
@@ -136,7 +137,7 @@ inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
     for(int c=0;c<2;c++){
         float hp=0,lp=0,mix=.01f*v[0];
         float h=1-std::exp(-6.283185f*v[4]/rate),l=1-std::exp(-6.283185f*v[5]/rate);
-        for(int i=0;i<n;i++)out.getWritePointer(c)[end-1-i]*=1-mix*edge(i,n,rate);
+        for(int i=0;i<n;i++)out.getWritePointer(c)[end-1-i]*=1-mix*edge(i,n,rate,r.fadeMs);
         for(int i=0;i<len;i++){
             float x=rev.getSample(c,i);
             hp+=h*(x-hp);lp+=l*(x-hp-lp);
@@ -166,6 +167,7 @@ struct Render {
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
             if(p.masterMix==0)break;
+            if(r.bypass)continue;
             if((r.fx==1?r.v[4]:r.v[0])<=0)continue;
             if(r.fx==4)octaveUp(wet,r,rate,lead);
             else if(r.fx==3)throwvox(wet,r,rate,lead);
