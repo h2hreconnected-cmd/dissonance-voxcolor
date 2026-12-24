@@ -1,7 +1,35 @@
 #pragma once
 #include "About.h"
 namespace vox {
+struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
+    void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider& slider) override {
+        auto b=Rectangle<float>(float(x),float(y),float(w),float(h)).reduced(8);
+        float r=jmin(b.getWidth(),b.getHeight())*.5f, cx=b.getCentreX(),cy=b.getCentreY();
+        auto accent=slider.findColour(Slider::rotarySliderFillColourId);
+        Path track,active;
+        track.addCentredArc(cx,cy,r,r,0,start,end,true);
+        active.addCentredArc(cx,cy,r,r,0,start,start+pos*(end-start),true);
+        g.setColour(Colour(0xff453b50));g.strokePath(track,PathStrokeType(2.f));
+        g.setColour(accent);g.strokePath(active,PathStrokeType(2.f));
+        g.setColour(Colour(0xff292332));g.fillEllipse(cx-r+5,cy-r+5,2*r-10,2*r-10);
+        float a=start+pos*(end-start);
+        g.setColour(Colours::white);g.drawLine(cx+std::sin(a)*(r-14),cy-std::cos(a)*(r-14),cx+std::sin(a)*(r-7),cy-std::cos(a)*(r-7),1.5f);
+    }
+    void drawButtonBackground(Graphics& g,Button& b,const Colour&,bool hover,bool down) override {
+        auto bounds=b.getLocalBounds().toFloat().reduced(1);
+        bool card=b.getHeight()>40;
+        auto c=b.getToggleState()?Colour(0xff694b91):card?Colour(0xff292929):Colour(0xff101014);
+        if(hover||down)c=c.brighter(down?.2f:.1f);
+        g.setColour(c);g.fillRoundedRectangle(bounds,5);
+        if(card){g.setColour(Colour(0xff48434c));g.drawRoundedRectangle(bounds,5,1);
+            auto name=b.getButtonText();auto accent=name.startsWith("BACKVERB")?Colour(0xffb78cf0):name.startsWith("STUFFER")?Colour(0xff64b4ff):name.startsWith("THROW")?Colour(0xffed76c8):name.startsWith("DEMON")?Colour(0xffff6577):Colour(0xff75decf);
+            g.setColour(accent.withAlpha(b.isEnabled()?1.f:.4f));g.fillRoundedRectangle(bounds.getCentreX()-bounds.getWidth()*.23f,7,bounds.getWidth()*.46f,2,1);
+        }
+    }
+};
+
 struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
+    DissonanceLookAndFeel skin;
     PlaybackEngine& e;
     Project p;
     std::vector<Project> undo,redo;
@@ -67,6 +95,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         repaint();
     }
     Panel(Processor& proc):e(proc.engine),p(e.snapshot()),version(e.version()),about(proc.family){
+        setLookAndFeel(&skin);
         setSize(1200,720);
         add("POWER",440,24,80,[this]{e.power=!e.power;e.stop();e.sync=false;});
         add("OPEN",528,24,76,[this]{choose(0);},"Open WAV or .dissonance");
@@ -127,6 +156,18 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         btn("DRAG OUT").addMouseListener(this,false);
         addChildComponent(about);about.setBounds(getLocalBounds());about.setVisible(!proc.family.activated);
         refresh();startTimerHz(24);
+    }
+    ~Panel() override { stopTimer(); setLookAndFeel(nullptr); }
+    void mouseMove(const MouseEvent& ev) override {
+        setMouseCursor(wave.contains(ev.getPosition()) && !select ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
+    }
+    void mouseWheelMove(const MouseEvent& ev,const MouseWheelDetails& wheel) override {
+        if(!wave.contains(ev.getPosition()))return;
+        if(ev.mods.isCtrlDown() || ev.mods.isCommandDown()){
+            int focus=at(ev.x); double fraction=jlimit(0.,1.,(ev.x-40)/1120.);
+            zoom=wheel.deltaY>0?jmin(64,zoom*2):jmax(1,zoom/2);
+            pan=focus+lead()-roundToInt(fraction*span());navigation();repaint();
+        }else if(ev.mods.isShiftDown()) {pan-=roundToInt(wheel.deltaY*span()*.25);navigation();repaint();}
     }
     void timerCallback()override{
         if(version!=e.version()){p=e.snapshot();version=e.version();resetSelection();undo.clear();redo.clear();refresh();}
@@ -330,7 +371,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         }
     }
     void paint(Graphics& g)override{
-        g.fillAll(Colour(0xff100d17));
+        g.fillAll(Colour(0xff08080a));
         auto text=[&](String s,int x,int y,int w,float size=14.f){
             g.setFont(size);g.drawText(s,x,y,w,26,Justification::centred);
         };
@@ -401,7 +442,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         String state=e.recording?"REC  "+String(double(e.count)/e.captureRate,2):e.busy()?String("Rendering..."):message.isNotEmpty()?message:
             String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
         text(state,290,534,670);
-        g.setColour(Colour(0xff21192d));g.fillRoundedRectangle(40,575,1120,136,14);
+        g.setColour(Colour(0xff101014));g.fillRoundedRectangle(40,575,1120,136,8);
         g.setColour(brush?red:violet);text(brush?"DEMON":"BACKVERB",45,590,180,20);
         text(selected>=0?"REGION "+String(selected+1):"NEW BRUSH",45,615,180,12);
         for(int i=0;i<(brush?5:6);i++)text(params[brush][i].name,242+152*i,581,142,13);
