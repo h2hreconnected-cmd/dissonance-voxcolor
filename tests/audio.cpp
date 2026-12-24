@@ -40,6 +40,18 @@ int main(int argc,char** argv){
     for(int i=0;i<24000;i++)
         if(std::abs(clean.wet.getSample(0,i+clean.lead)-dark.wet.getSample(0,i+dark.lead))>.0001f)different=true;
     if(!different)return 3;
+    Project unity;auto u=std::make_shared<Buffer>(2,4096);
+    for(int i=0;i<4096;i++){u->setSample(0,i,.13f*std::sin(i*.1f));u->setSample(1,i,.7f*std::cos(i*.07f));}
+    unity.clips.push_back({u,0,0,4096});
+    for(int fx=0;fx<5;fx++){unity.regions.emplace_back(0,4096,fx);unity.regions.back().v[fx==1?4:0]=0;}
+    Render exact(unity);
+    if(exact.lead||exact.post||exact.wet.getNumSamples()!=4096)return 31;
+    for(int c=0;c<2;c++)for(int i=0;i<4096;i++)if(exact.wet.getSample(c,i)!=u->getSample(c,i))return 32;
+    unity.norm=true;Render normalized(unity);
+    if(std::abs(normalized.dry.getMagnitude(1,4096)-1.f)>1.e-6f)return 33;
+    unity.norm=false;for(auto& r:unity.regions)r.v[r.fx==1?4:0]=50;
+    Render chain(unity);
+    for(int c=0;c<2;c++)for(int i=0;i<chain.wet.getNumSamples();i++)if(!std::isfinite(chain.wet.getSample(c,i)))return 34;
     Project st=p;st.norm=false;st.regions.clear();st.regions.emplace_back(0,24000,2);
     st.regions.back().v[0]=100;st.regions.back().bpm=120;Render chopped(st);
     if(chopped.wet.getNumSamples()!=24000||chopped.wet.getMagnitude(0,24000)>.50001f)return 20;
