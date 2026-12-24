@@ -150,8 +150,8 @@ struct Render {
     int lead=0,rate=0,post=0,sourceLength=0;
     std::vector<float> peaks;
     explicit Render(const Project& p):rate(p.rate){
-        for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
-        sourceLength=p.size();for(auto& r:p.regions)post=jmax(post,r.b+echoTail(r,rate)-sourceLength);
+        if(p.masterMix>0)for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
+        sourceLength=p.size();if(p.masterMix>0)for(auto& r:p.regions)post=jmax(post,r.b+echoTail(r,rate)-sourceLength);
         dry.setSize(2,p.size()+lead+post);dry.clear();
         for(auto& clip:p.clips)
             for(int c=0;c<2;c++)dry.copyFrom(c,lead+clip.at,*clip.data,c,clip.offset,clip.length);
@@ -162,8 +162,10 @@ struct Render {
         }
         float peak=dry.getNumSamples()?jmax(dry.getMagnitude(0,dry.getNumSamples()),dry.getMagnitude(1,dry.getNumSamples())):0;
         if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
+        if(p.inputDb!=0)dry.applyGain(Decibels::decibelsToGain(p.inputDb));
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
+            if(p.masterMix==0)break;
             if((r.fx==1?r.v[4]:r.v[0])<=0)continue;
             if(r.fx==4)octaveUp(wet,r,rate,lead);
             else if(r.fx==3)throwvox(wet,r,rate,lead);
@@ -171,6 +173,8 @@ struct Render {
             else if(r.fx==1)demon(wet,r,rate,lead);
             else backverb(wet,r,rate,lead);
         }
+        if(p.masterMix!=100){float mix=p.masterMix*.01f;for(int c=0;c<2;c++)for(int i=0;i<wet.getNumSamples();i++){float x=dry.getSample(c,i);wet.setSample(c,i,x+(wet.getSample(c,i)-x)*mix);}}
+        if(p.outputDb!=0){float gain=Decibels::decibelsToGain(p.outputDb);wet.applyGain(gain);dry.applyGain(gain);}
         peaks.resize(16384);
         for(int i=0;i<wet.getNumSamples();i++)for(int c=0;c<2;c++){
             auto& y=wet.getWritePointer(c)[i];
