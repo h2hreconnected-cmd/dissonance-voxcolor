@@ -41,7 +41,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     Image logo=ImageFileFormat::loadFrom(BinaryData::wordmark_png,BinaryData::wordmark_pngSize);
     std::map<String,std::unique_ptr<TextButton>> buttons;
     std::array<Slider,6> knobs;
-    Slider scroll;
+    bool miniDrag=false;
+    int miniEdge=0,miniStart=0,miniPan=0;
+    Rectangle<int> mini{40,455,1120,28};
     std::unique_ptr<FileChooser> chooser;
     String message;
     About about;
@@ -52,7 +54,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     void add(String id,int x,int y,int w,std::function<void()> fn,String hint={}){
         auto& b=buttons[id];b=std::make_unique<TextButton>(id);
         b->setBounds(x,y,w,y==77?52:30);b->onClick=fn;
-        b->setTooltip(hint.isEmpty()?id:hint);
+        const std::map<String,String> ru={{"POWER",String::fromUTF8(u8"Включить или отключить обработку")},{"OPEN",String::fromUTF8(u8"Открыть WAV или сессию .dissonance")},{"SAVE",String::fromUTF8(u8"Сохранить сессию")},{"UNDO",String::fromUTF8(u8"Отменить действие")},{"REDO",String::fromUTF8(u8"Повторить действие")},{"LAYERS",String::fromUTF8(u8"Переключить отображение слоёв")},{"SETTINGS",String::fromUTF8(u8"Настройки")},{"ABOUT",String::fromUTF8(u8"О плагине")},{"CAPTURE",String::fromUTF8(u8"Начать или завершить запись входного сигнала")},{"PLAY",String::fromUTF8(u8"Воспроизвести")},{"PAUSE",String::fromUTF8(u8"Пауза")},{"STOP",String::fromUTF8(u8"Остановить")},{"WET",String::fromUTF8(u8"Переключить исходный и обработанный звук")},{"SYNC",String::fromUTF8(u8"Синхронизация с DAW")},{"NORM",String::fromUTF8(u8"Нормализовать исходный сигнал")},{"SELECT",String::fromUTF8(u8"Выбрать и переместить область")},{"PAINT",String::fromUTF8(u8"Нанести эффект на участок")},{"CLEAR FX",String::fromUTF8(u8"Удалить все эффекты")},{"WAV",String::fromUTF8(u8"Экспорт WAV")},{"DRAG OUT",String::fromUTF8(u8"Подготовить WAV для перетаскивания")},{"NEW",String::fromUTF8(u8"Создать новую сессию")},{"SPLIT",String::fromUTF8(u8"Разделить клип")},{"DELETE",String::fromUTF8(u8"Удалить выделенное")},{"ORDER",String::fromUTF8(u8"Изменить порядок обработки")},{"-",String::fromUTF8(u8"Отдалить")},{"+",String::fromUTF8(u8"Приблизить")},{"FIT",String::fromUTF8(u8"Показать всю дорожку")},{"MODE",String::fromUTF8(u8"Характер обработки")}};
+        auto tr=ru.find(id);b->setTooltip(tr!=ru.end()?tr->second:String::fromUTF8(b->isEnabled()?u8"Выбрать эффектор":u8"В разработке"));
         b->setColour(TextButton::buttonColourId,Colour(0xff2c233a));
         b->setColour(TextButton::buttonOnColourId,Colour(0xff704b99));
         addAndMakeVisible(*b);
@@ -110,7 +113,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             bool locked=i!=0&&i!=3;
             String id=names[i]+(locked?"  /  LOCKED":"");
             add(id,40+i*226,77,216,[this,i]{brush=i==3;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
-            btn(id).setEnabled(!locked);
+            btn(id).setEnabled(!locked);btn(id).setTooltip(String::fromUTF8(locked?u8"В разработке":u8"Выбрать эффект и провести по дорожке"));
         }
         btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
         add("CAPTURE",40,490,98,[this]{record();},"Record mixer input, press again to finish");
@@ -138,9 +141,6 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("+",1026,532,50,[this]{zoom=jmin(64,zoom*2);navigation();});
         add("FIT",1082,532,78,[this]{zoom=1;navigation();});
         add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();fx().v[5]=fx().v[5]?0:1;publish();});
-        addAndMakeVisible(scroll);scroll.setBounds(40,455,1120,28);
-        scroll.setSliderStyle(Slider::LinearHorizontal);scroll.setTextBoxStyle(Slider::NoTextBox,false,0,0);
-        scroll.onValueChange=[this]{pan=int(scroll.getValue());repaint();};
         for(int i=0;i<6;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+152*i,608,142,96);
             s.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s.setTextBoxStyle(Slider::TextBoxBelow,false,104,21);
@@ -155,7 +155,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         }
         btn("DRAG OUT").addMouseListener(this,false);
         addChildComponent(about);about.setBounds(getLocalBounds());about.setVisible(!proc.family.activated);
-        refresh();startTimerHz(24);
+        refresh();startTimerHz(60);
     }
     ~Panel() override { stopTimer(); setLookAndFeel(nullptr); }
     void mouseMove(const MouseEvent& ev) override {
@@ -187,7 +187,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     float px(int sample)const{return 40+1120.f*(sample+lead()-pan)/span();}
     void navigation(){
         int last=total()-span();pan=jlimit(0,last,pan);
-        scroll.setRange(0,jmax(1,last),1);scroll.setValue(pan,dontSendNotification);scroll.setEnabled(last>0);
+        repaint();
     }
     void record(){
         if(!e.recording){
@@ -324,6 +324,13 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     void mouseDown(const MouseEvent& ev)override{
         if(ev.eventComponent!=this)return;
         if(!p.size()||e.recording)return;
+        if(mini.contains(ev.getPosition())){
+            miniDrag=true;miniStart=ev.x;miniPan=pan;
+            int left=40+roundToInt(1120.*pan/total()),right=40+roundToInt(1120.*(pan+span())/total());
+            miniEdge=std::abs(ev.x-left)<8?-1:std::abs(ev.x-right)<8?1:0;
+            if(ev.x<left||ev.x>right){pan=roundToInt((ev.x-40)*total()/1120.)-span()/2;navigation();miniPan=pan;miniEdge=0;}
+            return;
+        }
         if(ev.y>=134&&ev.y<174){e.seek(at(ev.x));return;}
         if(!wave.contains(ev.getPosition()))return;
         anchor=tip=jlimit(0,p.size(),at(ev.x));hit=0;
@@ -351,9 +358,16 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             btn("DRAG OUT").setButtonText("DRAG OUT");
             DragAndDropContainer::performExternalDragDropOfFiles(paths,false,this);return;
         }
+        if(miniDrag){
+            int delta=roundToInt((ev.x-miniStart)*total()/1120.);
+            if(!miniEdge)pan=miniPan+delta;
+            else {int desired=jmax(1,span()+miniEdge*delta);zoom=jlimit(1,64,roundToInt(double(total())/desired));miniStart=ev.x;}
+            navigation();return;
+        }
         if(anchor>=0){tip=jmax(0,at(ev.x));repaint();}
     }
     void mouseUp(const MouseEvent& ev)override{
+        if(miniDrag){miniDrag=false;return;}
         if(anchor<0)return;
         int start=anchor;anchor=-1;
         if(ev.getDistanceFromDragStart()<3){e.seek(at(ev.x));return;}
@@ -370,6 +384,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             selected=int(p.regions.size())-1;publish();
         }
     }
+    void mouseDoubleClick(const MouseEvent& ev) override {if(mini.contains(ev.getPosition())){zoom=1;pan=0;navigation();}}
     void paint(Graphics& g)override{
         g.fillAll(Colour(0xff08080a));
         auto text=[&](String s,int x,int y,int w,float size=14.f){
@@ -438,6 +453,16 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             g.fillRect(anchor>=0?area(jmin(anchor,tip),jmax(anchor,tip),174,240):area(from,to,174,240));
         }
         g.setColour(Colours::white);g.drawVerticalLine(int(px(e.position)),174,454);g.restoreState();
+        g.setColour(Colour(0xff191423));g.fillRoundedRectangle(mini.toFloat(),5);
+        if(view&&!view->peaks.empty()){
+            Path overview;
+            for(int i=0;i<1120;i+=2){int bin=jlimit(0,int(view->peaks.size())-1,int(double(i)*view->peaks.size()/1120));float y=469-10*jlimit(0.f,1.f,view->peaks[bin]);if(i==0)overview.startNewSubPath(40.f,y);else overview.lineTo(40.f+i,y);}
+            g.setColour(violet.withAlpha(.65f));g.strokePath(overview,PathStrokeType(1.f));
+        }
+        Rectangle<float> viewport(40+1120.f*pan/total(),457,1120.f*span()/total(),24);
+        g.setColour(violet.withAlpha(.15f));g.fillRoundedRectangle(viewport,4);
+        g.setColour(violet);g.drawRoundedRectangle(viewport,4,1);
+        for(float x:{viewport.getX()+3,viewport.getRight()-3})g.drawLine(x,462,x,476,1.5f);
         g.setColour(muted);
         String state=e.recording?"REC  "+String(double(e.count)/e.captureRate,2):e.busy()?String("Rendering..."):message.isNotEmpty()?message:
             String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
