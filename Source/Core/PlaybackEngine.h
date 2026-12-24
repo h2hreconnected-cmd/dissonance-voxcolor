@@ -115,7 +115,9 @@ public:
             int a=int(pos),b=jmin(a+1,n-1);
             for(int c=0;c<out.getNumChannels();c++){
                 auto* x=src.getReadPointer(c);
-                out.setSample(c,i,x[a]+float(pos-a)*(x[b]-x[a]));
+                float sample=x[a]+float(pos-a)*(x[b]-x[a]);
+                if(out.getNumChannels()==1){auto* right=src.getReadPointer(1);sample=.5f*(sample+right[a]+float(pos-a)*(right[b]-right[a]));}
+                out.setSample(c,i,sample);
             }
         }
         position=int(jlimit(double(-r.lead),double(n-r.lead),cursor));
