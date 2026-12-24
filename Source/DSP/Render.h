@@ -32,6 +32,32 @@ inline void demon(Buffer& out,const Paint& r,int rate,int lead){
         }
     }
 }
+inline void octaveUp(Buffer& out,const Paint& r,int rate,int lead){
+    const auto& v=r.v;if(v[0]<=0)return;
+    int n=r.b-r.a,pad=rate/5,total=n+2*pad,pos=lead+r.a;
+    Buffer input(2,total),shifted(2,total),other(2,total);input.clear();
+    int low=jmax(0,pos-pad),high=jmin(out.getNumSamples(),pos+n+pad);
+    for(int c=0;c<2;c++)input.copyFrom(c,low-pos+pad,out,c,low,high-low);
+    auto shift=[&](Buffer& dest,float semitones){
+        signalsmith::stretch::SignalsmithStretch<float> pitch(42);
+        pitch.presetDefault(2,float(rate));pitch.setTransposeSemitones(semitones);
+        pitch.setFormantSemitones(v[2],true);
+        return pitch.exact(input.getArrayOfReadPointers(),total,dest.getArrayOfWritePointers(),total);
+    };
+    if(!shift(shifted,v[1]-v[3]*.01f))return;
+    if(v[3]>0&&!shift(other,v[1]+v[3]*.01f))return;
+    float lp[2]={};float coeff=1-std::exp(-6.283185f*(1000.f+v[5]*170.f)/rate);
+    for(int i=0;i<n;i++){
+        float a=shifted.getSample(0,pad+i),b=v[3]>0?other.getSample(1,pad+i):shifted.getSample(1,pad+i);
+        float mid=(a+b)*.5f, width=v[4]*.01f,wet[2]={mid+(a-mid)*width,mid+(b-mid)*width};
+        float mix=v[0]*.01f*edge(i,n,rate);
+        for(int c=0;c<2;c++){
+            float x=out.getSample(c,pos+i);lp[c]+=coeff*(wet[c]-lp[c]);
+            float y=r.mode==0?lp[c]:.5f*(x+lp[c]);
+            out.setSample(c,pos+i,x+(y-x)*mix);
+        }
+    }
+}
 inline void stuffer(Buffer& out,const Paint& r,int rate,int lead){
     int n=r.b-r.a,pos=lead+r.a;
     if(n<=0)return;
@@ -138,7 +164,8 @@ struct Render {
         if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
-            if(r.fx==3)throwvox(wet,r,rate,lead);
+            if(r.fx==4)octaveUp(wet,r,rate,lead);
+            else if(r.fx==3)throwvox(wet,r,rate,lead);
             else if(r.fx==2)stuffer(wet,r,rate,lead);
             else if(r.fx==1)demon(wet,r,rate,lead);
             else backverb(wet,r,rate,lead);
