@@ -55,6 +55,15 @@ int main(int argc,char** argv){
     for(int i=0;i<24000;i++)if(silentEcho.wet.getSample(0,i)!=silentEcho.dry.getSample(0,i))return 25;
     MemoryOutputStream es;echo.write(es);MemoryInputStream ei(es.getData(),es.getDataSize(),false);
     auto er=Project::read(ei);if(!er||er->regions[0].mode!=2)return 26;
+    Project oct=p;oct.norm=false;oct.regions.clear();oct.regions.emplace_back(0,24000,4);
+    oct.regions.back().v[0]=0;Render octDry(oct);
+    for(int i=0;i<24000;i++)if(octDry.wet.getSample(0,i)!=octDry.dry.getSample(0,i))return 27;
+    oct.regions.back().v[0]=100;oct.regions.back().mode=0;Render octSolo(oct);
+    if(octSolo.wet.getNumSamples()!=24000)return 28;
+    bool changed=false;for(int i=0;i<24000;i++)if(std::abs(octSolo.wet.getSample(0,i)-octSolo.dry.getSample(0,i))>1.e-5f)changed=true;
+    if(!changed)return 29;
+    MemoryOutputStream os;oct.write(os);MemoryInputStream oi(os.getData(),os.getDataSize(),false);
+    auto op=Project::read(oi);if(!op||op->regions[0].fx!=4||op->regions[0].mode!=0)return 30;
     MemoryOutputStream out;p.write(out);
     MemoryInputStream in(out.getData(),out.getDataSize(),false);
     auto restored=Project::read(in);
