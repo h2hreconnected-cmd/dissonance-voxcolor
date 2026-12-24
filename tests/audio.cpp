@@ -47,6 +47,11 @@ int main(int argc,char** argv){
     Render exact(unity);
     if(exact.lead||exact.post||exact.wet.getNumSamples()!=4096)return 31;
     for(int c=0;c<2;c++)for(int i=0;i<4096;i++)if(exact.wet.getSample(c,i)!=u->getSample(c,i))return 32;
+    unity.masterMix=0;unity.inputDb=-6;unity.outputDb=6;Render masterUnity(unity);
+    for(int c=0;c<2;c++)for(int i=0;i<4096;i++)if(std::abs(masterUnity.wet.getSample(c,i)-u->getSample(c,i))>1.e-6f)return 35;
+    MemoryOutputStream ms;unity.write(ms);MemoryInputStream mi(ms.getData(),ms.getDataSize(),false);
+    auto mp=Project::read(mi);if(!mp||mp->inputDb!=-6||mp->outputDb!=6||mp->masterMix!=0)return 36;
+    unity.inputDb=unity.outputDb=0;unity.masterMix=100;
     unity.norm=true;Render normalized(unity);
     if(std::abs(normalized.dry.getMagnitude(1,4096)-1.f)>1.e-6f)return 33;
     unity.norm=false;for(auto& r:unity.regions)r.v[r.fx==1?4:0]=50;
