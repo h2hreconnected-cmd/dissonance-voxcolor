@@ -57,7 +57,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     int version=0,selected=-1,clip=-1,brush=0,anchor=-1,tip=0,hit=0;
     int from=0,to=0,zoom=1,pan=0;
     bool layers=false,select=false,gesture=false,dragging=false;
-    Paint defaults[2]={{0,1,0},{0,1,1}};
+    Paint defaults[3]={{0,1,0},{0,1,1},{0,1,2}};
+    Colour fxColour(int k)const{return k==2?Colour(0xff64b4ff):k==1?red:violet;}
+    String fxName(int k)const{return k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
     Colour violet{0xffc29bf9},red{0xffff7587},muted{0xffb3a8c7};
     Image logo=ImageFileFormat::loadFrom(BinaryData::wordmark_png,BinaryData::wordmark_pngSize);
     std::map<String,std::unique_ptr<TextButton>> buttons;
@@ -104,14 +106,14 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         auto& r=fx();
         for(int i=0;i<6;i++){
             auto& s=knobs[i];auto& a=params[brush][i];
-            s.setVisible(!brush||i!=5);
+            s.setVisible(brush!=1||i!=5);
             s.setRange(a.lo,a.hi,a.step);s.setTextValueSuffix(a.unit);
-            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(String::fromUTF8(brush?std::array<const char*,6>{u8"Высота голоса",u8"Форманты",u8"Насыщение",u8"Глубина",u8"Баланс обработки",u8"Характер"}[i]:std::array<const char*,6>{u8"Баланс исходного и обработанного сигнала",u8"Размер пространства",u8"Длительность реверберации",u8"Предзадержка",u8"Фильтр низких частот",u8"Фильтр высоких частот"}[i]));
+            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(String::fromUTF8(brush==2?std::array<const char*,6>{u8"Баланс обработки",u8"Деление ритма",u8"Количество повторов",u8"Затухание",u8"Длительность повтора",u8"Сглаживание"}[i]:brush==1?std::array<const char*,6>{u8"Высота",u8"Форманты",u8"Насыщение",u8"Глубина",u8"Баланс",u8"Характер"}[i]:std::array<const char*,6>{u8"Баланс",u8"Размер",u8"Затухание",u8"Предзадержка",u8"Фильтр низких",u8"Фильтр высоких"}[i]));
             s.setValue(r.v[i],dontSendNotification);
-            s.setColour(Slider::rotarySliderFillColourId,brush?red:violet);
+            s.setColour(Slider::rotarySliderFillColourId,fxColour(brush));
         }
-        btn("MODE").setVisible(brush==1);btn("MODE").setButtonText(r.v[5]?"DARK":"CLEAN");
-        mark("BACKVERB",!brush);mark("DEMON",brush);mark("SELECT",select);mark("PAINT",!select);
+        btn("MODE").setVisible(brush!=0);btn("MODE").setButtonText(brush==2?(r.reverse?"REVERSE":"FORWARD"):(r.v[5]?"DARK":"CLEAN"));
+        mark("BACKVERB",!brush);mark("DEMON",brush==1);mark("STUFFERVOX",brush==2);mark("SELECT",select);mark("PAINT",!select);
         mark("NORM",p.norm);mark("LAYERS",layers);
         btn("UNDO").setEnabled(!undo.empty());btn("REDO").setEnabled(!redo.empty());
         btn("DELETE").setEnabled(selected>=0||clip>=0);btn("SPLIT").setEnabled(clip>=0);
@@ -131,9 +133,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("ABOUT",1068,24,92,[this]{about.setVisible(true);about.grabKeyboardFocus();});
         StringArray names{"BACKVERB","STUFFERVOX","THROWVOX","DEMON","OCTAVE UP"};
         for(int i=0;i<5;i++){
-            bool locked=i!=0&&i!=3;
+            bool locked=i!=0&&i!=3&&i!=1;
             String id=names[i]+(locked?"  /  LOCKED":"");
-            add(id,40+i*226,77,216,[this,i]{brush=i==3;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
+            add(id,40+i*226,77,216,[this,i]{brush=i==1?2:i==3?1:0;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
             btn(id).setEnabled(!locked);btn(id).setTooltip(String::fromUTF8(locked?u8"В разработке":u8"Выбрать эффект и провести по дорожке"));
         }
         btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
@@ -161,7 +163,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("-",970,532,50,[this]{zoom=jmax(1,zoom/2);navigation();});
         add("+",1026,532,50,[this]{zoom=jmin(64,zoom*2);navigation();});
         add("FIT",1082,532,78,[this]{zoom=1;navigation();});
-        add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();fx().v[5]=fx().v[5]?0:1;publish();});
+        add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<6;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+152*i,608,142,96);
             s.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s.setTextBoxStyle(Slider::TextBoxBelow,false,104,21);
@@ -182,7 +184,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     MouseCursor pencilCursor(){
         Image img(Image::ARGB,32,32,true);Graphics g(img);
         Path p;p.startNewSubPath(3,28);p.lineTo(6,19);p.lineTo(23,2);p.lineTo(29,8);p.lineTo(12,25);p.closeSubPath();
-        g.setColour(brush?red:violet);g.fillPath(p);g.setColour(Colours::white);g.strokePath(p,PathStrokeType(1.2f));
+        g.setColour(fxColour(brush));g.fillPath(p);g.setColour(Colours::white);g.strokePath(p,PathStrokeType(1.2f));
         return MouseCursor(img,3,28);
     }
     void mouseMove(const MouseEvent& ev) override {
@@ -368,7 +370,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                 for(int i=int(p.regions.size())-1;i>=0;i--){
                     auto& r=p.regions[i];
                     if(anchor<r.a||anchor>r.b)continue;
-                    if(layers&&ev.y<220&&r.fx!=(ev.y>=197))continue;
+                    if(layers&&ev.y<220&&r.fx!=jlimit(0,2,(ev.y-177)/21))continue;
                     selected=i;brush=r.fx;from=r.a;to=r.b;break;
                 }
             }
@@ -408,7 +410,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         }
         tip=jmin(p.size(),tip);from=jmin(start,tip);to=jmax(start,tip);
         if(!select&&to>from&&p.regions.size()<256){
-            checkpoint();auto r=defaults[brush];r.a=from;r.b=to;p.regions.push_back(r);
+            checkpoint();auto r=defaults[brush];if(brush==2)r.bpm=float(e.bpm>0?jlimit(20.,400.,e.bpm.load()):120.);r.a=from;r.b=to;p.regions.push_back(r);
             selected=int(p.regions.size())-1;publish();
         }
     }
@@ -430,14 +432,14 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         auto area=[&](int a,int b,int y,int h){return Rectangle<float>(px(a),float(y),jmax(1.f,px(b)-px(a)),float(h));};
         int index=0;
         for(auto& r:p.regions){
-            auto c=r.fx?red:violet;
+            auto c=fxColour(r.fx);
             g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,174,240));
             g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));
             g.setColour(c.withAlpha(.8f));float dash[]{3,5};
             for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),174,px(x),414),dash,2);
             auto bar=area(r.a,r.b,177+r.fx*(layers?21:6),layers?18:4);
             g.fillRoundedRectangle(bar,2);
-            if(layers){g.setColour(Colours::black);g.drawText(String(index+1)+(r.fx?" DEMON":" BACKVERB"),bar,Justification::centred);}
+            if(layers){g.setColour(Colours::black);g.drawText(String(index+1)+(" "+fxName(r.fx)),bar,Justification::centred);}
             index++;
         }
         if(view&&!view->peaks.empty()){
@@ -477,7 +479,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             }
         }else if(!p.size()){g.setColour(violet);text("DROP WAV   /   CAPTURE",300,300,600,23);}
         if(anchor>=0||to>from){
-            g.setColour((!select?(brush?red:violet):Colours::white).withAlpha(.18f));
+            g.setColour((!select?(fxColour(brush)):Colours::white).withAlpha(.18f));
             g.fillRect(anchor>=0?area(jmin(anchor,tip),jmax(anchor,tip),174,240):area(from,to,174,240));
         }
         g.setColour(Colours::white);g.drawVerticalLine(int(px(e.position)),174,454);g.restoreState();
@@ -496,9 +498,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
         text(state,290,534,670);
         g.setColour(Colour(0xff101014));g.fillRoundedRectangle(40,575,1120,136,8);
-        g.setColour(brush?red:violet);text(brush?"DEMON":"BACKVERB",45,590,180,20);
+        g.setColour(fxColour(brush));text(fxName(brush),45,590,180,20);
         text(selected>=0?"REGION "+String(selected+1):"NEW BRUSH",45,615,180,12);
-        for(int i=0;i<(brush?5:6);i++)text(params[brush][i].name,242+152*i,581,142,13);
+        for(int i=0;i<(brush==1?5:6);i++)text(params[brush][i].name,242+152*i,581,142,13);
     }
 };
 struct Editor final:AudioProcessorEditor {
