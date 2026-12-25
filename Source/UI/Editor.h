@@ -122,7 +122,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             s.setValue(r.v[i],dontSendNotification);
             s.setColour(Slider::rotarySliderFillColourId,fxColour(brush));
         }
-        btn("MODE").setVisible(brush!=0);btn("MODE").setButtonText(brush==4?(r.mode?"HARMONY":"SOLO"):brush==3?StringArray{"MONO","STEREO","PING-PONG"}[r.mode]:brush==2?(r.reverse?"REVERSE":"FORWARD"):(r.v[5]?"DARK":"CLEAN"));
+        btn("MODE").setVisible(true);btn("MODE").setButtonText(brush==0?StringArray{"PRE","POST","BOTH"}[r.mode]:brush==4?(r.mode?"HARMONY":"SOLO"):brush==3?StringArray{"MONO","STEREO","PING-PONG"}[r.mode]:brush==2?(r.reverse?"REVERSE":"FORWARD"):(r.v[5]?"DARK":"CLEAN"));
         mark("BACKVERB",!brush);mark("DEMON",brush==1);mark("STUFFERVOX",brush==2);mark("THROWVOX",brush==3);mark("OCTAVE UP",brush==4);mark("SELECT",select);mark("PAINT",!select);
         mark("NORM",p.norm);mark("LAYERS",layers);
         btn("UNDO").setEnabled(!undo.empty());btn("REDO").setEnabled(!redo.empty());
@@ -188,7 +188,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("FX BYPASS",232,117,120,[this]{if(selected>=0){checkpoint();fx().bypass=!fx().bypass;publish();}},String::fromUTF8(u8"Отключить выделенный эффект"));
         add("FADE",358,117,90,[this]{auto safe=SafePointer<Panel>(this);PopupMenu m;for(int v:{0,5,10,20,50,100})m.addItem(v+1,String(v)+" ms",true,fx().fadeMs==v);m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("FADE")),[safe](int id){if(safe&&id){if(safe->selected>=0)safe->checkpoint();safe->fx().fadeMs=float(id-1);safe->publish();}});},String::fromUTF8(u8"Сглаживание границ эффекта"));
         add("RECOVER",454,117,100,[this]{auto safe=SafePointer<Panel>(this);auto dir=autosaveFile().getParentDirectory();auto files=dir.findChildFiles(File::findFiles,false,"*.dissonance");PopupMenu m;for(int i=0;i<files.size();i++)m.addItem(i+1,files[i].getLastModificationTime().formatted("%Y-%m-%d %H:%M:%S")+" "+files[i].getFileNameWithoutExtension().substring(0,8));m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("RECOVER")),[safe,files](int id){if(safe&&id>0&&id<=files.size())safe->load(files[id-1],0);});},String::fromUTF8(u8"Восстановить автосохранение этой копии"));
-        add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
+        add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==0||brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
             s.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s.setTextBoxStyle(Slider::TextBoxBelow,false,104,21);
@@ -335,7 +335,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         int a=selectionOnly?from:0,b=selectionOnly?to:p.size();
         if(a>=b||b>p.size())return false;
         if(includeTail&&p.masterMix>0)for(auto& r:p.regions)
-            if(r.a<(selectionOnly?to:p.size())&&r.b>(selectionOnly?from:0)){a=jmin(a,r.a-tail(r,p.rate));b=jmax(b,r.b+echoTail(r,p.rate));}
+            if(r.a<(selectionOnly?to:p.size())&&r.b>(selectionOnly?from:0)){a=jmin(a,r.a-tail(r,p.rate));b=jmax(b,r.b+postTail(r,p.rate));}
         std::unique_ptr<FileOutputStream> stream=file.createOutputStream();
         if(!stream||!stream->openedOk())return false;
         stream->setPosition(0);stream->truncate();
@@ -477,7 +477,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         for(auto& r:p.regions){
             auto c=r.bypass?muted:fxColour(r.fx);
             g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,174,240));
-            g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));g.fillRect(area(r.b,r.b+echoTail(r,p.rate),220,194));
+            g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));g.fillRect(area(r.b,r.b+postTail(r,p.rate),220,194));
             g.setColour(c.withAlpha(.8f));float dash[]{3,5};
             for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),174,px(x),414),dash,2);
             auto bar=area(r.a,r.b,177+r.fx*(layers?21:6),layers?18:4);
