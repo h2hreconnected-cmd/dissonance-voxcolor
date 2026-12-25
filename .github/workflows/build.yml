@@ -1,4 +1,4 @@
-name: VOXPAINT Alpha 03 QA
+name: VOXPAINT Alpha 04 QA
 on: [push, workflow_dispatch]
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - if: runner.os != 'macOS'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - shell: bash
-        run: printf '%s\n' 'DISSONANCE VOXPAINT 0.3.0 ALPHA 03 — QA candidate; DAW and clean activation validation pending.' > build/Voxpaint_artefacts/Release/ALPHA03.md
+        run: printf '%s\n' 'DISSONANCE VOXPAINT 0.4.0 ALPHA 04 — QA candidate; DAW and clean activation validation pending.' > build/Voxpaint_artefacts/Release/ALPHA04.md
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
       - if: runner.os == 'macOS'
@@ -50,5 +50,5 @@ jobs:
         working-directory: build/Voxpaint_artefacts/Release
       - uses: actions/upload-artifact@v4
         with:
-          name: VOXPAINT-0.3.0-QA-${{ matrix.os }}
+          name: VOXPAINT-0.4.0-QA-${{ matrix.os }}
           path: VOXPAINT.zip
