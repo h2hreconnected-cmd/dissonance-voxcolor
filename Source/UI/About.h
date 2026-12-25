@@ -12,7 +12,7 @@ struct About final:juce::Component{
         for(auto* b:{&activate,&close,&contact,&copy})addAndMakeVisible(b);
         addAndMakeVisible(key);key.setPasswordCharacter('*');key.setTextToShowWhenEmpty("DISSONANCE KEY",Colours::grey);
         close.onClick=[this]{if(family.activated)setVisible(false);};
-        copy.onClick=[]{SystemClipboard::copyTextToClipboard("DISSONANCE VOXPAINT 0.3.0 / ALPHA 03");};
+        copy.onClick=[]{SystemClipboard::copyTextToClipboard("DISSONANCE VOXPAINT 0.4.0 / ALPHA 04");};
         contact.onClick=[]{URL("https://soundcloud.com/hollalottahash").launchInDefaultBrowser();};
         activate.onClick=[this]{
             if(family.activate(key.getText())){key.clear();status.clear();resized();}
@@ -37,7 +37,7 @@ struct About final:juce::Component{
         g.setColour(Colour(0xffdcc0ff));g.setFont(18.f);
         g.drawText(hover?"Paint the silence.":"VOXPAINT   /   SPIZDIL EDITION",355,344,490,30,Justification::centred);
         g.setFont(14.f);g.drawText(String::fromUTF8(u8"Навайбкодил ровно за 2 часа."),355,370,490,23,Justification::centred);
-        g.setFont(12.f);g.drawText("ALPHA 03     0.3.0     /     RAZNOGLASIJA",355,394,490,20,Justification::centred);
+        g.setFont(12.f);g.drawText("ALPHA 04     0.4.0     /     RAZNOGLASIJA",355,394,490,20,Justification::centred);
         g.drawText(family.activated?"DISSONANCE   /   ACTIVE":"Enter your DISSONANCE key",355,417,490,25,Justification::centred);
         g.drawText(status,355,488,490,24,Justification::centred);
     }
