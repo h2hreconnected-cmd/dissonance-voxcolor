@@ -170,6 +170,7 @@ struct Render {
     Buffer dry,wet;
     int lead=0,rate=0,post=0,sourceLength=0;
     std::vector<float> peaks;
+    std::array<std::vector<float>,2> stereoPeaks;
     explicit Render(const Project& p):rate(p.rate){
         if(p.masterMix>0)for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
         sourceLength=p.size();if(p.masterMix>0)for(auto& r:p.regions)post=jmax(post,r.b+postTail(r,rate)-sourceLength);
@@ -189,20 +190,23 @@ struct Render {
             if(p.masterMix==0)break;
             if(r.bypass)continue;
             if((r.fx==1?r.v[4]:r.v[0])<=0)continue;
+            Buffer preserved;
+            if(r.channel!=0)preserved.makeCopyOf(wet);
             if(r.fx==4)octaveUp(wet,r,rate,lead);
             else if(r.fx==3)throwvox(wet,r,rate,lead);
             else if(r.fx==2)stuffer(wet,r,rate,lead);
             else if(r.fx==1)demon(wet,r,rate,lead);
             else {backverbPost(wet,r,rate,lead);backverb(wet,r,rate,lead);}
+            if(r.channel!=0){int untouched=r.channel==1?1:0;wet.copyFrom(untouched,0,preserved,untouched,0,wet.getNumSamples());}
         }
         if(p.masterMix!=100){float mix=p.masterMix*.01f;for(int c=0;c<2;c++)for(int i=0;i<wet.getNumSamples();i++){float x=dry.getSample(c,i);wet.setSample(c,i,x+(wet.getSample(c,i)-x)*mix);}}
         if(p.outputDb!=0){float gain=Decibels::decibelsToGain(p.outputDb);wet.applyGain(gain);dry.applyGain(gain);}
-        peaks.resize(16384);
+        peaks.resize(16384);for(auto& v:stereoPeaks)v.resize(16384);
         for(int i=0;i<wet.getNumSamples();i++)for(int c=0;c<2;c++){
             auto& y=wet.getWritePointer(c)[i];
             if(!std::isfinite(y))y=0;
             auto& a=peaks[static_cast<size_t>(i)*peaks.size()/wet.getNumSamples()];
-            a=jmax(a,std::abs(y));
+            a=jmax(a,std::abs(y));auto& ch=stereoPeaks[c][static_cast<size_t>(i)*peaks.size()/wet.getNumSamples()];ch=jmax(ch,std::abs(y));
         }
     }
 };
