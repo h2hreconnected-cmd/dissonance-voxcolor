@@ -54,7 +54,7 @@ inline void octaveUp(Buffer& out,const Paint& r,int rate,int lead){
         float mix=v[0]*.01f*edge(i,n,rate,r.fadeMs);
         for(int c=0;c<2;c++){
             float x=out.getSample(c,pos+i);lp[c]+=coeff*(wet[c]-lp[c]);
-            float y=r.mode==0?lp[c]:.5f*(x+lp[c]);
+            float y=r.mode==0?lp[c]:x+lp[c];
             out.setSample(c,pos+i,x+(y-x)*mix);
         }
     }
@@ -113,8 +113,7 @@ inline void throwvox(Buffer& out,const Paint& r,int rate,int lead){
         float duck=1-r.v[6]*.01f*jlimit(0.f,1.f,env*4);
         float fade=jlimit(0.f,1.f,float(len-1-i)/jmax(1,rate/50));
         for(int c=0;c<2;c++){hp[c]+=h*(wet[c]-hp[c]);lp[c]+=l*(wet[c]-hp[c]-lp[c]);
-            float dryGain=i<n?1-mix*edge(i,n,rate,r.fadeMs):1;
-            out.setSample(c,pos+i,out.getSample(c,pos+i)*dryGain+lp[c]*mix*duck*fade);}
+            out.addSample(c,pos+i,lp[c]*mix*duck*fade);}
     }
 }
 inline int tail(const Paint& r,int rate){
@@ -137,7 +136,6 @@ inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
     for(int c=0;c<2;c++){
         float hp=0,lp=0,mix=.01f*v[0];
         float h=1-std::exp(-6.283185f*v[4]/rate),l=1-std::exp(-6.283185f*v[5]/rate);
-        for(int i=0;i<n;i++)out.getWritePointer(c)[end-1-i]*=1-mix*edge(i,n,rate,r.fadeMs);
         for(int i=0;i<len;i++){
             float x=rev.getSample(c,i);
             hp+=h*(x-hp);lp+=l*(x-hp-lp);
