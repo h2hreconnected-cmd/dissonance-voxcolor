@@ -1,174 +1,116 @@
 # DISSONANCE VOXPAINT — SPIZDIL EDITION
 
-> **ALPHA 02 · 0.2.0** — [Installation, activation, controls and limits](docs/ALPHA02.md). [Builds](../../actions). Sections below describe product targets. Current state embeds audio. Host QA pending.
+> **ALPHA 04 · 0.4.0 — Professional UI / Stereo Paint**  
+> Промежуточная сборка для QA. Разработка продолжается.  
+> [Сборки GitHub Actions](../../actions) · [Релизы](../../releases)
 
-Build with CMake 3.24+ and a C++17 toolchain. Run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`, then `cmake --build build --config Release` and `ctest --test-dir build -C Release`. Configuration downloads JUCE 8.0.6, Signalsmith Stretch, and pinned DISSONANCE family assets with Python 3. [Waveform reference](docs/design/matrix.webp).
+## О плагине
 
-## Product targets
+DISSONANCE VOXPAINT — визуальный процессор вокала внутри DAW. Загружайте акапеллу в единую рабочую область VOX MATRIX, наносите эффекты карандашом на отдельные фрагменты, прослушивайте результат и экспортируйте обработанный WAV.
 
-**DISSONANCE VOXPAINT** is a visual vocal-effects workstation designed to run inside a DAW. Import audio into a unified timeline, paint effects on selected regions, audition the result, and export processed WAV audio back to the DAW.
+## Что обновлено в ALPHA 04
 
-**Repository:** [h2hreconnected-cmd/dissonance-voxcolor](https://github.com/h2hreconnected-cmd/dissonance-voxcolor)
+- **FX MIX & GAIN FIX:** BACKVERB и THROWVOX добавляют обработанный сигнал без ослабления оригинала. OCTAVE UP HARMONY сохраняет исходный голос и добавляет октавный слой. SOLO, DEMON и STUFFERVOX сохраняют замещающий MIX.
+- **BACKVERB TAIL ENGINE:** PRE — обратный хвост перед фрагментом, POST — реверберация после него, BOTH — оба направления. PRE используется по умолчанию, включая старые сессии.
+- **STEREO PAINT:** выбор L / L+R / R для области эффекта; необрабатываемый канал сохраняется без изменений. Полноценная независимая маршрутизация входов и PING-PONG ещё в разработке.
+- **STEREO VISUAL:** независимые амплитудные огибающие L/R на одной дорожке, шесть вложенных контуров, поканальные границы выделения.
+- **Professional UI:** обновлены графитовые поверхности и оформление крутилок, сохранена фирменная цветовая палитра. Полное соответствие утверждённому макету ещё проверяется.
+- **Сессии:** сохранение режима хвоста и целевого канала; предусмотрено чтение предыдущих форматов.
+- **Экспорт:** учёт новых хвостов BACKVERB при WAV и DRAG OUT.
+- **QA:** добавлены тесты аддитивного MIX, хвостов, сохранения канала и сериализации. Результаты сборки и тестов необходимо проверять в Actions.
 
-## Platforms and intended hosts
+Аддитивное смешивание может повысить суммарный уровень. Следите за индикаторами L/R и OUTPUT: скрытая нормализация или лимитер не добавлены.
 
-| Platform | Target format | Intended DAW | Status |
-| --- | --- | --- | --- |
-| Windows x64 | VST3 | FL Studio | Planned |
-| macOS | VST3 | FL Studio | Planned; validation required |
-| macOS | AU | Logic Pro | Planned; validation required |
+## Эффекторы
 
-The intended technology stack is C++ / JUCE / CMake, with a shared cross-platform DSP/UI codebase. No specific host or OS version is claimed compatible until tested. The macOS installer preview and Windows VST3 package are built by CI.
+Все пять эффекторов доступны с ALPHA 03; их работа подтверждена ручной проверкой на Windows в ALPHA 03. Повторная проверка ALPHA 04 необходима.
 
-## Approved design standard
-
-The **VOX MATRIX WAVEFORM STANDARD v1.0** is the visual benchmark, based on the approved concept reference (see linked reference).
-
-- Minimal, dark graphite-purple design; spacious, restrained controls rather than a crowded gothic/neon interface.
-- Central, lively, horizontally scrollable **VOX MATRIX** rendered as a smooth, layered lavender/purple waveform with translucent nested contours. The displayed envelope must be driven by the *actual audio*, remain responsive to dynamics and transients, and should not turn into a generic jagged waveform.
-- White playhead; readable timeline; zoom controls, Fit, horizontal scrollbar.
-- Colour-coded effect regions with translucent coverage and dashed boundaries; all painted effects remain visible at once, including overlaps.
-- **COMPACT** default view and expandable **LAYERS** view with independent effect lanes (not separate source-audio tracks). Selected regions are emphasized.
-- Five compact, colour-accented effector cards at the top. The selected effector opens its controls in the bottom panel.
-- Proportional UI scaling; consistent controls and delayed tooltips (350 ms target).
-- Main editing tools: **SELECT** and **PAINT**. Region move/resize/delete, undo/redo, and independent region parameters are part of the intended workflow.
-
-**Important:** These are approved UX/design targets, not a claim that a functioning renderer exists. Compare the renderer with the reference during visual QA.
-
-## Audio workflow
-
-### Drag In
-
-- An instance can be placed on an **empty mixer channel** and used as an audio-editing workspace.
-- Import audio fragments into one continuous time-based matrix; **no forced separate tab per acapella**.
-- Preserve each fragment's arrangement and silent gaps.
-- **Source audio fragments must not overlap.** Painted effect regions *may* overlap.
-- SELECT editing: move, trim, split, and delete fragments.
-- PAINT editing: paint effect regions, adjust boundaries and their individual settings.
-- When source fragments move, painted regions attached to them should follow; exact edge-case semantics remain to be tested.
-
-Direct mouse drag-and-drop from the DAW Playlist is a **host-integration goal**, subject to testing; a file-based import fallback may be required.
-
-### Manual Capture
-
-- **Manual Capture / Stop Capture** only.
-- Capture the audio arriving at the plugin's input; placing it after other effects captures their processed output.
-- Preserve host timeline positioning and gaps when host transport information is available.
-- Ordinary VST3 plugins generally cannot independently enumerate and load arbitrary Playlist clips on opening; **automatic Playlist import is an investigation item, not a promised feature**.
-
-### Playback and monitoring
-
-- **Internal Play:** preview audio and painted processing within VOXPAINT while the host transport is stopped, where the host audio-processing model permits it.
-- **Host Sync:** synchronize playback/preview to the DAW timeline.
-- The monitor/output routing must avoid double playback of the dry original and preview signal. Exact host behaviour is subject to testing.
-
-### Normalize
-
-- Non-destructive **Normalize** option, OFF by default.
-- Target: peak normalization to 0 dBFS **before** the paint FX chain; the post-FX signal is not guaranteed to remain at 0 dBFS.
-- Display should react to normalized envelope; preserve session state and undo/redo.
-
-## FX engine — ALPHA 02 scope
-
-| Effector | Design status | ALPHA 02 scope |
+| Эффектор | Назначение | Режимы |
 | --- | --- | --- |
-| **BACKVERB** | Approved concept | Implemented |
-| **STUFFERVOX** | Deferred | Visible, locked |
-| **THROWVOX** | Deferred | Visible, locked |
-| **DEMON** | Approved concept | Implemented |
-| **OCTAVE UP** | Deferred | Visible, locked |
+| BACKVERB | Реверберация с хвостами | PRE / POST / BOTH |
+| STUFFERVOX | Ритмическая нарезка вокала | FORWARD / REVERSE |
+| THROWVOX | Задержка и повторения | MONO / STEREO / PING-PONG |
+| DEMON | Изменение высоты и формантов | CLEAN / DARK |
+| OCTAVE UP | Октавная обработка | SOLO / HARMONY |
 
-Locked effectors are non-interactive and must not process audio; show a brief future-update tooltip.
+### Параметры
 
-### BACKVERB
+| Эффектор | Регуляторы |
+| --- | --- |
+| BACKVERB | MIX, SIZE, DECAY, PRE-DELAY, HPF, LPF |
+| STUFFERVOX | MIX, RATE, REPEATS, DECAY, GATE, SMOOTH |
+| THROWVOX | MIX, TIME, FEEDBACK, WIDTH, HPF, LPF, DUCKING |
+| DEMON | PITCH, FORMANT, DRIVE, DEPTH, MIX |
+| OCTAVE UP | MIX, PITCH, FORMANT, DETUNE, WIDTH, TONE |
 
-Reverse-reverb treatment that rises **before** the painted vocal phrase. The original vocal remains available with **adjustable Dry/Wet**, rather than being permanently replaced. Designed to export its pre-tail correctly where sufficient leading timeline exists.
+MIX 0% отключает вклад эффекта. Для BACKVERB, THROWVOX и HARMONY увеличение MIX добавляет эффект к исходному сигналу; для остальных режимов изменяет соотношение исходного и обработанного сигнала.
 
-Proposed (not yet DSP-validated) controls:
+## Работа с VOX MATRIX
 
-| Control | Proposed range | Proposed initial value |
+- **OPEN / Drag In:** загрузка WAV; одна временная шкала, несколько неперекрывающихся клипов с сохранением пауз.
+- **CAPTURE:** ручная запись входного сигнала микшера.
+- **SELECT / PAINT:** выбор и нанесение эффектов; области могут перекрываться, имеют индивидуальные параметры.
+- **L / L+R / R:** целевой канал обработки.
+- **LAYERS / ORDER:** отображение слоёв и изменение порядка обработки.
+- **Ctrl + колесо** (Cmd + колесо на macOS): масштабирование относительно курсора; Shift + колесо — горизонтальная прокрутка. Миникарта и FIT для навигации.
+- **SNAP:** привязка к сетке 1/16; **LOOP:** повтор выделенного участка при внутреннем воспроизведении.
+- **FX BYPASS / FADE:** отключение выбранной области и сглаживание её границ.
+- **PLAY / PAUSE / STOP / SYNC:** внутреннее прослушивание и синхронизация с DAW.
+- **NORM:** необязательная пиковая нормализация до обработки, по умолчанию выключена.
+- **INPUT / MASTER MIX / OUTPUT:** общий уровень входа, баланс обработки и выходной уровень.
+
+Прямое перетаскивание из Playlist и поведение внутреннего воспроизведения зависят от DAW и требуют проверки.
+
+## Сохранение и экспорт
+
+Формат редактируемой сессии — `.dissonance`. Сессия включает аудио, позиции клипов, области, параметры и порядок эффектов. Предусмотрены SAVE, OPEN, автоматические снимки восстановления и RECOVER.
+
+WAV и DRAG OUT позволяют экспортировать всю матрицу или выделенный участок с хвостами либо без них. Формат WAV выбирается в настройках. Восстановление крупных проектов непосредственно из состояния DAW и перетаскивание в Playlist требуют ручной проверки.
+
+## Платформы и установка
+
+| Платформа | Формат | Целевая DAW |
 | --- | --- | --- |
-| Mix / Dry-Wet | 0–100% | 50% |
-| Size | 0–100% | 70% |
-| Decay | 0.1–10 s | 1.5 s |
-| Pre-delay | 0–250 ms | 0 ms |
-| HPF | 20–2,000 Hz | 150 Hz |
-| LPF | 1,000–20,000 Hz | 8,000 Hz |
+| Windows x64 | VST3 | FL Studio |
+| macOS Intel / Apple Silicon | VST3 | FL Studio |
+| macOS Intel / Apple Silicon | AU | Logic Pro |
 
-Suggested starting DSP approach: reverse the selected signal, apply reverb, then reverse the resulting wet signal and position it ahead of the source. Exact boundary, latency, loudness and pre-roll semantics require prototyping.
+Скачайте соответствующий архив из Actions или опубликованных релизов. Для Windows скопируйте папку .vst3 в стандартный каталог VST3 (обычно C:\Program Files\Common Files\VST3) и пересканируйте плагины. Для macOS используйте комплектный Install.command с выбором VST3/AU. Сборки macOS не нотарифицированы. Совместимость конкретной версии ALPHA 04 с DAW пока не подтверждена.
 
-### DEMON
+## Активация и ABOUT
 
-Pitch/formant voice transformation with two user-approved characters:
+Используется общая офлайн-система лицензирования семейства DISSONANCE. При отсутствии действующей лицензии в ABOUT появляется поле DISSONANCE KEY. За ключом обращайтесь в [SoundCloud](https://soundcloud.com/hollalottahash). Ключи в репозитории не публикуются.
 
-- **CLEAN:** deep but comparatively natural and intelligible voice.
-- **DARK:** aggressive, distorted demon-style voice with stronger timbral processing.
+Фирменный wordmark, кот и надпись «Навайбкодил ровно за 2 часа.» сохранены.
 
-Proposed (not yet DSP-validated) controls:
+## Сборка из исходников
 
-| Control | Proposed range | Proposed initial value |
-| --- | --- | --- |
-| Pitch | −24 to 0 semitones | −12 st |
-| Formant | −12 to +12 semitones | −4 st |
-| Drive | 0–100% | 15% |
-| Depth | 0–100% | 30% |
-| Mix | 0–100% | 100% |
+Требуются CMake 3.24+, C++17, Python 3 и доступ к зависимостям JUCE 8.0.6, Signalsmith Stretch и общим ресурсам DISSONANCE.
 
-`Depth` is a **proposal** for a supplemental low-voice layer, not a finalised DSP behaviour. Preserve source duration where possible and smooth effect boundaries.
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
 
-### Region processing order
+CI собирает Windows x64 и универсальную macOS-версию, выполняет автоматические тесты и проверку AU на macOS. Сторонние лицензии Signalsmith входят в архивы.
 
-- Paint regions with individual parameters, including multiple effects on the same time range.
-- Sequential processing in the order regions were painted is the approved starting rule.
-- Reordering in **LAYERS** is intended; deterministic behaviour for overlapping regions and tails must be specified and tested.
-- Effect tails should be visually distinct from actively painted areas.
+## План дальнейшей разработки
 
-## Export — Drag Out
+- Полное соответствие Professional UI v3.0: крутилки, кнопки, переключатели и инструменты.
+- FFT L/R, гониометр, корреляция фазы, Peak/RMS и динамическая визуализация.
+- Независимая маршрутизация стереоэффектов и проверка всех пяти эффекторов на громкость, клиппинг и разборчивость.
+- Расширенные режимы и параметры THROWVOX, OCTAVE UP, DEMON и STUFFERVOX.
+- Ручная QA в FL Studio и Logic Pro, проверка активации на чистой системе.
 
-- Export **the entire matrix or a selected segment**.
-- **WAV output format is chosen in Settings**, not hard-coded.
-- Export UI offers a **choice of including or trimming effect tails**; applies also to reverse pre-tails.
-- The rendered export must preserve intentional timeline gaps and follow the playback DSP path.
-- Drag Out to the DAW is a host-specific integration target; WAV export to disk is the fallback until verified.
+## Ветки
 
-## Saving and recovery
-
-The approved editable session extension is **`.dissonance`**.
-
-- **Hybrid Save System:** keep audio assets in managed session storage and store metadata/state references in DAW plugin state.
-- A portable `.dissonance` session bundles the media and editing state for transfer/archival; internal structure and compression are not final.
-- Persist clip positions, gaps, painted regions, region parameters, FX order, Normalize setting, and relevant timeline/UI state.
-- Restore sessions when re-opening the DAW project; handle missing media explicitly.
-- Planned: automatic recovery snapshots, session Save/Save As/Open, integrity checks.
-- Embedding large audio assets directly in a DAW project is optional and subject to host size/performance testing; **no promise of self-contained FLP restoration until tested**.
-
-## About / credits
-
-The **ABOUT** window is planned to follow the DISSONANCE family aesthetic (wordmark, prominent centered cat mascot, version/build, developer and testers area, licence status, and links). Its final credits, exact tester list, licence wording and cat artwork **are not yet approved for VOXPAINT**. Do not automatically copy other products' credits.
-
-The plugin is intended to reuse the existing DISSONANCE licensing system, subject to integration and legal/technical checks. Do not publish production keys or private activation details.
-
-## Roadmap (in progress)
-
-1. **Design lock:** commit approved waveform reference, final UI states and ABOUT mock-up.
-2. **UI Alpha:** JUCE UI shell, selectable tools, timeline, live waveform renderer, compact/layers and region interaction.
-3. **Core Engine:** file import, manual capture, host timing, internal preview and host sync.
-4. **DSP Alpha:** BACKVERB and DEMON (CLEAN/DARK), sequential processing and tails.
-5. **Save / Export:** hybrid `.dissonance` sessions, restore/recovery, WAV render and Drag Out integration.
-6. **QA Windows:** verify behaviour in FL Studio, UI scaling, performance and stability.
-7. **QA macOS:** VST3 FL Studio and AU Logic Pro validation; installer and cancellation/error handling.
-8. Unlock other effectors in later releases only after separate specification and QA.
-
-## Repository and branches
-
-- `main` — common source, approved specifications and reviewed releases.
-- `develop` — proposed integration branch (create only when development begins).
-- `macos-preview` — proposed macOS build/test branch. **Keep the DSP and GUI code shared**; platform-specific packaging and compatibility fixes should not fork the product.
-
-## Project status
-
-**Functional alpha in development.** DAW validation pending.
+- `main` — основная ветка.
+- `alpha03-rework` — предыдущая рабочая версия.
+- `alpha04-rework` — текущая разработка Professional UI и Stereo Paint.
+- `macos-preview` — ветка предварительной поддержки macOS.
 
 ---
 
-*DISSONANCE VOXPAINT — SPIZDIL EDITION. Specification assembled from the approved design and product decisions; proposed engineering parameters are explicitly marked as provisional.*
+**DISSONANCE VOXPAINT — SPIZDIL EDITION**  
+Разработка продолжается.
