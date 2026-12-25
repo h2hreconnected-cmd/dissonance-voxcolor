@@ -79,6 +79,17 @@ int main(int argc,char** argv){
     gain.regions.back().mode=1;Render harmonyGain(gain);
     for(int c=0;c<2;c++)for(int i=0;i<48000;i++)
         if(std::abs(harmonyGain.wet.getSample(c,i)-soloGain.wet.getSample(c,i)-impulse->getSample(c,i))>1.e-6f)return 45;
+    Project tails=p;tails.norm=false;tails.regions.clear();tails.regions.emplace_back(0,24000,0);
+    for(int mode=0;mode<3;mode++){
+        auto& r=tails.regions.back();r.mode=mode;r.v[0]=100;
+        Render t(tails);
+        if((t.lead>0)!=(mode!=1)||(t.post>0)!=(mode!=0))return 46;
+        if(t.lead&&t.wet.getMagnitude(0,0,t.lead)<=1.e-8f)return 47;
+        if(t.post&&t.wet.getMagnitude(0,t.lead+24000,t.post)<=1.e-8f)return 48;
+        MemoryOutputStream ts;tails.write(ts);MemoryInputStream ti(ts.getData(),ts.getDataSize(),false);
+        auto tr=Project::read(ti);if(!tr||tr->regions[0].mode!=mode)return 49;
+    }
+    tails.regions.back().v[0]=0;Render noTail(tails);if(noTail.lead||noTail.post)return 50;
     Project st=p;st.norm=false;st.regions.clear();st.regions.emplace_back(0,24000,2);
     st.regions.back().v[0]=100;st.regions.back().bpm=120;Render chopped(st);
     if(chopped.wet.getNumSamples()!=24000||chopped.wet.getMagnitude(0,24000)>.50001f)return 20;
