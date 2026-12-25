@@ -117,10 +117,14 @@ inline void throwvox(Buffer& out,const Paint& r,int rate,int lead){
     }
 }
 inline int tail(const Paint& r,int rate){
-    return (r.bypass||r.fx||r.v[0]<=0)?0:int((r.v[2]+.001f*r.v[3])*rate);
+    return (r.bypass||r.fx||r.mode==1||r.v[0]<=0)?0:int((r.v[2]+.001f*r.v[3])*rate);
+}
+inline int postTail(const Paint& r,int rate){
+    if(r.fx==0&&!r.bypass&&r.mode!=0&&r.v[0]>0)return int((r.v[2]+.001f*r.v[3])*rate);
+    return echoTail(r,rate);
 }
 inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
-    auto& v=r.v;if(v[0]<=0)return;
+    auto& v=r.v;if(v[0]<=0||r.mode==1)return;
     int n=r.b-r.a, delay=int(rate*.001f*v[3]), end=lead+r.b;
     int len=n+tail(r,rate)-delay;
     Buffer rev(2,len);rev.clear();
@@ -144,13 +148,31 @@ inline void backverb(Buffer& out,const Paint& r,int rate,int lead){
         }
     }
 }
+inline void backverbPost(Buffer& out,const Paint& r,int rate,int lead){
+    if(r.fx!=0||r.mode==0||r.bypass||r.v[0]<=0)return;
+    const auto& v=r.v;int n=r.b-r.a,pos=lead+r.a,delay=int(rate*.001f*v[3]);
+    int len=n+postTail(r,rate)-delay;
+    Buffer rev(2,len);rev.clear();
+    for(int c=0;c<2;c++)for(int i=0;i<n;i++)rev.setSample(c,i,out.getSample(c,pos+i)*edge(i,n,rate,r.fadeMs));
+    Reverb reverb;Reverb::Parameters p;p.roomSize=.01f*v[1];p.wetLevel=.45f;p.dryLevel=0;p.damping=.35f;
+    reverb.setSampleRate(rate);reverb.setParameters(p);
+    float silence[1024]={},right[1024]={};
+    for(int i=0;i<rate/50+1024;i+=1024)reverb.processStereo(silence,right,1024);
+    reverb.processStereo(rev.getWritePointer(0),rev.getWritePointer(1),len);
+    for(int c=0;c<2;c++){
+        float hp=0,lp=0,h=1-std::exp(-6.283185f*v[4]/rate),l=1-std::exp(-6.283185f*v[5]/rate);
+        for(int i=0;i<len;i++){float x=rev.getSample(c,i);hp+=h*(x-hp);lp+=l*(x-hp-lp);
+            float env=1.f-float(jmax(0,i-n))/jmax(1,len-n);
+            out.addSample(c,pos+delay+i,lp*env*env*v[0]*.01f);}
+    }
+}
 struct Render {
     Buffer dry,wet;
     int lead=0,rate=0,post=0,sourceLength=0;
     std::vector<float> peaks;
     explicit Render(const Project& p):rate(p.rate){
         if(p.masterMix>0)for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
-        sourceLength=p.size();if(p.masterMix>0)for(auto& r:p.regions)post=jmax(post,r.b+echoTail(r,rate)-sourceLength);
+        sourceLength=p.size();if(p.masterMix>0)for(auto& r:p.regions)post=jmax(post,r.b+postTail(r,rate)-sourceLength);
         dry.setSize(2,p.size()+lead+post);dry.clear();
         for(auto& clip:p.clips)
             for(int c=0;c<2;c++)dry.copyFrom(c,lead+clip.at,*clip.data,c,clip.offset,clip.length);
@@ -171,7 +193,7 @@ struct Render {
             else if(r.fx==3)throwvox(wet,r,rate,lead);
             else if(r.fx==2)stuffer(wet,r,rate,lead);
             else if(r.fx==1)demon(wet,r,rate,lead);
-            else backverb(wet,r,rate,lead);
+            else {backverbPost(wet,r,rate,lead);backverb(wet,r,rate,lead);}
         }
         if(p.masterMix!=100){float mix=p.masterMix*.01f;for(int c=0;c<2;c++)for(int i=0;i<wet.getNumSamples();i++){float x=dry.getSample(c,i);wet.setSample(c,i,x+(wet.getSample(c,i)-x)*mix);}}
         if(p.outputDb!=0){float gain=Decibels::decibelsToGain(p.outputDb);wet.applyGain(gain);dry.applyGain(gain);}
