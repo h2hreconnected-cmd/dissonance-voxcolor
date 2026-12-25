@@ -13,7 +13,7 @@ struct Clip {
 };
 struct Param { const char *name,*unit; double lo,hi,def,step; };
 inline const Param params[5][7]={
-    {{"DRY / WET"," %",0,100,50,1},{"SIZE"," %",0,100,70,1},{"DECAY"," s",.1,10,1.5,.01},
+    {{"MIX"," %",0,100,50,1},{"SIZE"," %",0,100,70,1},{"DECAY"," s",.1,10,1.5,.01},
      {"PRE-DELAY"," ms",0,250,0,1},{"HPF"," Hz",20,2000,150,1},{"LPF"," Hz",1000,20000,8000,1}},
     {{"PITCH"," st",-24,0,-12,.1},{"FORMANT"," st",-12,12,-4,.1},{"DRIVE"," %",0,100,15,1},
      {"DEPTH"," %",0,100,30,1},{"MIX"," %",0,100,100,1},{"DARK","",0,1,0,1}},
@@ -26,6 +26,7 @@ struct Paint {
     float bpm=120; bool reverse=false; int mode=1; bool bypass=false; float fadeMs=5;
     std::array<float,7> v{};
     Paint(int start,int end,int kind):a(start),b(end),fx(kind){
+        if(fx==0)mode=0;
         for(int i=0;i<(fx==3?7:6);i++)v[i]=float(params[fx][i].def);
     }
 };
@@ -43,7 +44,7 @@ struct Project {
         return true;
     }
     void write(OutputStream& out) const {
-        out.writeInt(0x56505837);out.writeInt(rate);out.writeInt(bits);out.writeBool(norm);out.writeFloat(inputDb);out.writeFloat(masterMix);out.writeFloat(outputDb);
+        out.writeInt(0x56505838);out.writeInt(rate);out.writeInt(bits);out.writeBool(norm);out.writeFloat(inputDb);out.writeFloat(masterMix);out.writeFloat(outputDb);
         out.writeInt(int(clips.size()));
         for(auto& c:clips){
             out.writeInt(c.at);out.writeInt(c.length);
@@ -59,7 +60,7 @@ struct Project {
     }
     static std::optional<Project> read(InputStream& in){
         Project p;
-        int magic=in.readInt();if(magic!=0x56505832&&magic!=0x56505833&&magic!=0x56505834&&magic!=0x56505835&&magic!=0x56505836&&magic!=0x56505837)return {};
+        int magic=in.readInt();if(magic!=0x56505832&&magic!=0x56505833&&magic!=0x56505834&&magic!=0x56505835&&magic!=0x56505836&&magic!=0x56505837&&magic!=0x56505838)return {};
         p.rate=in.readInt();p.bits=in.readInt();p.norm=in.readBool();
         if(magic>=0x56505836){p.inputDb=in.readFloat();p.masterMix=in.readFloat();p.outputDb=in.readFloat();if(!(p.inputDb>=-24&&p.inputDb<=12&&p.outputDb>=-24&&p.outputDb<=12&&p.masterMix>=0&&p.masterMix<=100))return {};}
         if(p.rate<8000||p.rate>192000||(p.bits!=24&&p.bits!=32))return {};
@@ -89,6 +90,7 @@ struct Project {
             
             if(magic>=0x56505834){r.mode=in.readInt();if(r.mode<0||r.mode>(fx==4?1:2))return {};}
             if(magic>=0x56505837){r.bypass=in.readBool();r.fadeMs=in.readFloat();if(!(r.fadeMs>=0&&r.fadeMs<=100))return {};}
+            if(fx==0&&magic<0x56505838)r.mode=0;
             p.regions.push_back(r);
         }
         if(in.readInt()!=0x454e4421)return {};
