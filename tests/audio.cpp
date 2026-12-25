@@ -90,6 +90,14 @@ int main(int argc,char** argv){
         auto tr=Project::read(ti);if(!tr||tr->regions[0].mode!=mode)return 49;
     }
     tails.regions.back().v[0]=0;Render noTail(tails);if(noTail.lead||noTail.post)return 50;
+    Project stereo=unity;stereo.regions.clear();stereo.regions.emplace_back(0,4096,2);
+    stereo.regions.back().v[0]=100;stereo.regions.back().v[4]=50;
+    for(int target:{1,2}){
+        stereo.regions.back().channel=target;Render isolated(stereo);int untouched=target==1?1:0;
+        for(int i=0;i<4096;i++)if(isolated.wet.getSample(untouched,i)!=u->getSample(untouched,i))return 51;
+        MemoryOutputStream cs;stereo.write(cs);MemoryInputStream ci(cs.getData(),cs.getDataSize(),false);
+        auto cr=Project::read(ci);if(!cr||cr->regions[0].channel!=target)return 52;
+    }
     Project st=p;st.norm=false;st.regions.clear();st.regions.emplace_back(0,24000,2);
     st.regions.back().v[0]=100;st.regions.back().bpm=120;Render chopped(st);
     if(chopped.wet.getNumSamples()!=24000||chopped.wet.getMagnitude(0,24000)>.50001f)return 20;
