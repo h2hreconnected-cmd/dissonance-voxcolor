@@ -23,7 +23,7 @@ inline const Param params[5][7]={
 };
 struct Paint {
     int a,b,fx;
-    float bpm=120; bool reverse=false; int mode=1; bool bypass=false; float fadeMs=5;
+    float bpm=120; bool reverse=false; int mode=1; int channel=0; bool bypass=false; float fadeMs=5;
     std::array<float,7> v{};
     Paint(int start,int end,int kind):a(start),b(end),fx(kind){
         if(fx==0)mode=0;
@@ -44,7 +44,7 @@ struct Project {
         return true;
     }
     void write(OutputStream& out) const {
-        out.writeInt(0x56505838);out.writeInt(rate);out.writeInt(bits);out.writeBool(norm);out.writeFloat(inputDb);out.writeFloat(masterMix);out.writeFloat(outputDb);
+        out.writeInt(0x56505839);out.writeInt(rate);out.writeInt(bits);out.writeBool(norm);out.writeFloat(inputDb);out.writeFloat(masterMix);out.writeFloat(outputDb);
         out.writeInt(int(clips.size()));
         for(auto& c:clips){
             out.writeInt(c.at);out.writeInt(c.length);
@@ -54,13 +54,13 @@ struct Project {
         for(auto& r:regions){
             out.writeInt(r.a);out.writeInt(r.b);out.writeInt(r.fx);
             for(int i=0;i<7;i++)out.writeFloat(r.v[i]);
-            out.writeFloat(r.bpm);out.writeBool(r.reverse);out.writeInt(r.mode);out.writeBool(r.bypass);out.writeFloat(r.fadeMs);
+            out.writeFloat(r.bpm);out.writeBool(r.reverse);out.writeInt(r.mode);out.writeBool(r.bypass);out.writeFloat(r.fadeMs);out.writeInt(r.channel);
         }
         out.writeInt(0x454e4421);
     }
     static std::optional<Project> read(InputStream& in){
         Project p;
-        int magic=in.readInt();if(magic!=0x56505832&&magic!=0x56505833&&magic!=0x56505834&&magic!=0x56505835&&magic!=0x56505836&&magic!=0x56505837&&magic!=0x56505838)return {};
+        int magic=in.readInt();if(magic!=0x56505832&&magic!=0x56505833&&magic!=0x56505834&&magic!=0x56505835&&magic!=0x56505836&&magic!=0x56505837&&magic!=0x56505838&&magic!=0x56505839)return {};
         p.rate=in.readInt();p.bits=in.readInt();p.norm=in.readBool();
         if(magic>=0x56505836){p.inputDb=in.readFloat();p.masterMix=in.readFloat();p.outputDb=in.readFloat();if(!(p.inputDb>=-24&&p.inputDb<=12&&p.outputDb>=-24&&p.outputDb<=12&&p.masterMix>=0&&p.masterMix<=100))return {};}
         if(p.rate<8000||p.rate>192000||(p.bits!=24&&p.bits!=32))return {};
@@ -91,6 +91,7 @@ struct Project {
             if(magic>=0x56505834){r.mode=in.readInt();if(r.mode<0||r.mode>(fx==4?1:2))return {};}
             if(magic>=0x56505837){r.bypass=in.readBool();r.fadeMs=in.readFloat();if(!(r.fadeMs>=0&&r.fadeMs<=100))return {};}
             if(fx==0&&magic<0x56505838)r.mode=0;
+            if(magic>=0x56505839){r.channel=in.readInt();if(r.channel<0||r.channel>2)return {};}
             p.regions.push_back(r);
         }
         if(in.readInt()!=0x454e4421)return {};
