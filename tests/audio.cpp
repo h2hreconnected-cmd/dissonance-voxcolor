@@ -57,6 +57,28 @@ int main(int argc,char** argv){
     unity.norm=false;for(auto& r:unity.regions)r.v[r.fx==1?4:0]=50;
     Render chain(unity);
     for(int c=0;c<2;c++)for(int i=0;i<chain.wet.getNumSamples();i++)if(!std::isfinite(chain.wet.getSample(c,i)))return 34;
+    // Additive spatial FX must preserve an isolated dry impulse.
+    Project gain;auto impulse=std::make_shared<Buffer>(2,48000);impulse->clear();
+    impulse->setSample(0,12000,.25f);impulse->setSample(1,12000,-.125f);
+    gain.clips.push_back({impulse,0,0,48000});
+    for(int fx:{0,3})for(float mix:{25.f,50.f,100.f}){
+        gain.regions.clear();gain.regions.emplace_back(10000,14000,fx);
+        auto& r=gain.regions.back();r.v[0]=mix;r.fadeMs=0;
+        if(fx==0)r.v[3]=0;
+        Render additive(gain);
+        for(int c=0;c<2;c++)
+            if(std::abs(additive.wet.getSample(c,additive.lead+12000)-impulse->getSample(c,12000))>1.e-6f)return 37+fx;
+        int a=fx==0?0:additive.lead+14000;
+        int b=fx==0?additive.lead+10000:additive.wet.getNumSamples();
+        if(b<=a||additive.wet.getMagnitude(0,a,b-a)<=1.e-8f)return 41+fx;
+    }
+    // Harmony is the solo wet signal added to the unattenuated source.
+    gain.regions.clear();gain.regions.emplace_back(0,48000,4);
+    gain.regions.back().v[0]=100;gain.regions.back().fadeMs=0;
+    gain.regions.back().mode=0;Render soloGain(gain);
+    gain.regions.back().mode=1;Render harmonyGain(gain);
+    for(int c=0;c<2;c++)for(int i=0;i<48000;i++)
+        if(std::abs(harmonyGain.wet.getSample(c,i)-soloGain.wet.getSample(c,i)-impulse->getSample(c,i))>1.e-6f)return 45;
     Project st=p;st.norm=false;st.regions.clear();st.regions.emplace_back(0,24000,2);
     st.regions.back().v[0]=100;st.regions.back().bpm=120;Render chopped(st);
     if(chopped.wet.getNumSamples()!=24000||chopped.wet.getMagnitude(0,24000)>.50001f)return 20;
