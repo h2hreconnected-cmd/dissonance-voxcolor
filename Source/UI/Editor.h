@@ -11,7 +11,7 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         active.addCentredArc(cx,cy,r,r,0,start,start+pos*(end-start),true);
         g.setColour(Colour(0xff453b50));g.strokePath(track,PathStrokeType(2.f));
         g.setColour(accent);g.strokePath(active,PathStrokeType(2.f));
-        g.setColour(Colour(0xff292332));g.fillEllipse(cx-r+5,cy-r+5,2*r-10,2*r-10);
+        g.setColour(Colour(0xff25252b));g.fillEllipse(cx-r+5,cy-r+5,2*r-10,2*r-10);
         float a=start+pos*(end-start);
         g.setColour(Colours::white);g.drawLine(cx+std::sin(a)*(r-14),cy-std::cos(a)*(r-14),cx+std::sin(a)*(r-7),cy-std::cos(a)*(r-7),1.5f);
     }
@@ -124,6 +124,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         }
         btn("MODE").setVisible(true);btn("MODE").setButtonText(brush==0?StringArray{"PRE","POST","BOTH"}[r.mode]:brush==4?(r.mode?"HARMONY":"SOLO"):brush==3?StringArray{"MONO","STEREO","PING-PONG"}[r.mode]:brush==2?(r.reverse?"REVERSE":"FORWARD"):(r.v[5]?"DARK":"CLEAN"));
         mark("BACKVERB",!brush);mark("DEMON",brush==1);mark("STUFFERVOX",brush==2);mark("THROWVOX",brush==3);mark("OCTAVE UP",brush==4);mark("SELECT",select);mark("PAINT",!select);
+        mark("L",r.channel==1);mark("L+R",r.channel==0);mark("R",r.channel==2);
         mark("NORM",p.norm);mark("LAYERS",layers);
         btn("UNDO").setEnabled(!undo.empty());btn("REDO").setEnabled(!redo.empty());
         btn("DELETE").setEnabled(selected>=0||clip>=0);btn("SPLIT").setEnabled(clip>=0);
@@ -188,6 +189,10 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("FX BYPASS",232,117,120,[this]{if(selected>=0){checkpoint();fx().bypass=!fx().bypass;publish();}},String::fromUTF8(u8"Отключить выделенный эффект"));
         add("FADE",358,117,90,[this]{auto safe=SafePointer<Panel>(this);PopupMenu m;for(int v:{0,5,10,20,50,100})m.addItem(v+1,String(v)+" ms",true,fx().fadeMs==v);m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("FADE")),[safe](int id){if(safe&&id){if(safe->selected>=0)safe->checkpoint();safe->fx().fadeMs=float(id-1);safe->publish();}});},String::fromUTF8(u8"Сглаживание границ эффекта"));
         add("RECOVER",454,117,100,[this]{auto safe=SafePointer<Panel>(this);auto dir=autosaveFile().getParentDirectory();auto files=dir.findChildFiles(File::findFiles,false,"*.dissonance");PopupMenu m;for(int i=0;i<files.size();i++)m.addItem(i+1,files[i].getLastModificationTime().formatted("%Y-%m-%d %H:%M:%S")+" "+files[i].getFileNameWithoutExtension().substring(0,8));m.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("RECOVER")),[safe,files](int id){if(safe&&id>0&&id<=files.size())safe->load(files[id-1],0);});},String::fromUTF8(u8"Восстановить автосохранение этой копии"));
+        for(int ch=0;ch<3;ch++){
+            int target=ch==0?1:ch==1?0:2;
+            add(StringArray{"L","L+R","R"}[ch],980+60*ch,117,54,[this,target]{if(selected>=0)checkpoint();fx().channel=target;if(selected>=0)publish();else refresh();},String::fromUTF8(u8"Канал обработки"));
+        }
         add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==0||brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
@@ -465,8 +470,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         };
         g.drawImage(logo,Rectangle<float>(13,0,234,76));
         g.setColour(violet);text("VOXPAINT",220,13,165,25);text("S P I Z D I L   E D I T I O N",220,36,165,10);
-        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A03",368,24,68,12);
-        g.setColour(Colour(0xff191720));g.fillRoundedRectangle(wave.toFloat(),6);
+        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A04",368,24,68,12);
+        g.setColour(Colour(0xff19191e));g.fillRoundedRectangle(wave.toFloat(),6);
         for(int i=0;i<=8;i++){
             int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,147,80,10);
             g.setColour(Colour(0xff322840));g.drawVerticalLine(x,174,454);
@@ -476,10 +481,11 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         int index=0;
         for(auto& r:p.regions){
             auto c=r.bypass?muted:fxColour(r.fx);
-            g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,174,240));
+            int top=r.channel==2?316:174,bottom=r.channel==1?316:414;
+            g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,top,bottom-top));
             g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));g.fillRect(area(r.b,r.b+postTail(r,p.rate),220,194));
             g.setColour(c.withAlpha(.8f));float dash[]{3,5};
-            for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),174,px(x),414),dash,2);
+            for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),float(top),px(x),float(bottom)),dash,2);
             auto bar=area(r.a,r.b,177+r.fx*(layers?21:6),layers?18:4);
             g.fillRoundedRectangle(bar,2);
             if(layers){g.setColour(Colours::black);g.drawText(String(index+1)+(" "+fxName(r.fx)),bar,Justification::centred);}
@@ -487,6 +493,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         }
         if(view&&!view->peaks.empty()){
             float mid=316;
+            g.setColour(Colour(0xff514b59));g.drawHorizontalLine(316,40.f,1160.f);
             for(int k=0;k<6;k++){
                 Path path;
                 for(int side:{-1,1})for(int j=0;j<1120;j+=2){
@@ -495,9 +502,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                     int radius=7+2*k;
                     for(int d=-radius;d<=radius;d++){
                         int bin=jlimit(0,16383,int((double(pan)+span()*(i+d)/1120.)*16384/total()));
-                        value+=view->peaks[bin]*(radius+1-std::abs(d));
+                        value+=view->stereoPeaks[side<0?0:1][bin]*(radius+1-std::abs(d));
                     }
-                    float amp=jmin(1.f,std::sqrt(value)/float(radius+1));
+                    float amp=jmin(1.f,value/float((radius+1)*(radius+1)));
                     float dynamic=k==0?1.f:1.f+.35f*jlimit(0.f,1.f,live[k]*4.f);
                     float y=mid+side*jmin(1.f,amp*dynamic)*(96-k*14);
                     if(j==0&&side<0)path.startNewSubPath(40.f+i,y);else path.lineTo(40.f+i,y);
@@ -540,7 +547,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         g.setColour(muted);
         String state=e.recording?"REC  "+String(double(e.count)/e.captureRate,2):e.busy()?String("Rendering..."):message.isNotEmpty()?message:
             String(double(e.position)/p.rate,2)+" s   /   "+String(p.rate)+" Hz   /   "+String(p.bits)+" bit   /   "+String(int(p.regions.size()))+" FX";
-        text(state,680,117,480,11);
+        text(state,680,117,290,11);
         for(int i=0;i<3;i++)text(StringArray{"INPUT","MASTER MIX","OUTPUT"}[i],300+i*155,514,95,10);
         for(int c=0;c<2;c++){float db=Decibels::gainToDecibels(level[c],-60.f);float w=150*jlimit(0.f,1.f,(db+60)/60);
             g.setColour(Colour(0xff28252e));g.fillRect(785,535+c*12,150,7);
