@@ -483,7 +483,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             auto c=r.bypass?muted:fxColour(r.fx);
             int top=r.channel==2?316:174,bottom=r.channel==1?316:414;
             g.setColour(c.withAlpha(index==selected?.22f:.085f));g.fillRect(area(r.a,r.b,top,bottom-top));
-            g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,220,194));g.fillRect(area(r.b,r.b+postTail(r,p.rate),220,194));
+            g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,jmax(top,220),bottom-jmax(top,220)));g.fillRect(area(r.b,r.b+postTail(r,p.rate),jmax(top,220),bottom-jmax(top,220)));
             g.setColour(c.withAlpha(.8f));float dash[]{3,5};
             for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),float(top),px(x),float(bottom)),dash,2);
             auto bar=area(r.a,r.b,177+r.fx*(layers?21:6),layers?18:4);
@@ -494,23 +494,39 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         if(view&&!view->peaks.empty()){
             float mid=316;
             g.setColour(Colour(0xff514b59));g.drawHorizontalLine(316,40.f,1160.f);
-            for(int k=0;k<6;k++){
-                Path path;
-                for(int side:{-1,1})for(int j=0;j<1120;j+=2){
-                    int i=side<0?j:1119-j;
-                    float value=0;
-                    int radius=7+2*k;
-                    for(int d=-radius;d<=radius;d++){
-                        int bin=jlimit(0,16383,int((double(pan)+span()*(i+d)/1120.)*16384/total()));
-                        value+=view->stereoPeaks[side<0?0:1][bin]*(radius+1-std::abs(d));
+            for(int ch=0;ch<2;ch++){
+                Path contours[6];
+                for(int i=0;i<1120;i++){
+                    int lo=jlimit(0,16383,int((pan+span()*i/1120.)*16384/total()));
+                    int hi=jlimit(lo+1,16384,int((pan+span()*(i+1)/1120.)*16384/total()));
+                    float peak=0,energy=0;
+                    for(int bin=lo;bin<hi;bin++){
+                        peak=jmax(peak,view->stereoPeaks[ch][bin]);
+                        energy=jmax(energy,view->rms[ch][bin]);
                     }
-                    float amp=jmin(1.f,value/float((radius+1)*(radius+1)));
-                    float dynamic=k==0?1.f:1.f+.35f*jlimit(0.f,1.f,live[k]*4.f);
-                    float y=mid+side*jmin(1.f,amp*dynamic)*(96-k*14);
-                    if(j==0&&side<0)path.startNewSubPath(40.f+i,y);else path.lineTo(40.f+i,y);
+                    for(int k=0;k<6;k++){
+                        float t=k*.2f;
+                        float amp=jmin(1.f,peak*(1-t)+energy*t);
+                        float y=mid+(ch?1:-1)*std::sqrt(amp)*(95-12*k);
+                        if(i)contours[k].lineTo(40.f+i,y);
+                        else contours[k].startNewSubPath(40.f,y);
+                    }
                 }
-                path.closeSubPath();g.setColour(violet.withAlpha(.055f));g.fillPath(path);
-                g.setColour(violet.brighter(.17f).withAlpha(.83f));g.strokePath(path,PathStrokeType(1.15f));
+                auto draw=[&](Colour tint){
+                    for(auto& line:contours){
+                        g.setColour(tint.withAlpha(.76f));
+                        g.strokePath(line,PathStrokeType(1.f));
+                    }
+                };
+                draw(violet);
+                for(auto& r:p.regions){
+                    if(r.bypass||(r.channel&&r.channel!=ch+1))continue;
+                    g.saveState();
+                    if(g.reduceClipRegion(area(r.a,r.b,ch?316:220,96).toNearestInt()))draw(fxColour(r.fx));
+                    g.restoreState();
+                }
+                g.setColour(Colours::white);
+                g.drawText(ch?"R":"L",42,ch?389:222,18,18,Justification::centred);
             }
         }
         for(int i=0;i<int(p.clips.size());i++){

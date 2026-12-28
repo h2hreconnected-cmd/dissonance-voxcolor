@@ -171,6 +171,7 @@ struct Render {
     int lead=0,rate=0,post=0,sourceLength=0;
     std::vector<float> peaks;
     std::array<std::vector<float>,2> stereoPeaks;
+    std::array<std::vector<float>,2> rms;
     explicit Render(const Project& p):rate(p.rate){
         if(p.masterMix>0)for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
         sourceLength=p.size();if(p.masterMix>0)for(auto& r:p.regions)post=jmax(post,r.b+postTail(r,rate)-sourceLength);
@@ -201,12 +202,19 @@ struct Render {
         }
         if(p.masterMix!=100){float mix=p.masterMix*.01f;for(int c=0;c<2;c++)for(int i=0;i<wet.getNumSamples();i++){float x=dry.getSample(c,i);wet.setSample(c,i,x+(wet.getSample(c,i)-x)*mix);}}
         if(p.outputDb!=0){float gain=Decibels::decibelsToGain(p.outputDb);wet.applyGain(gain);dry.applyGain(gain);}
+        for(auto& channel:rms)channel.resize(16384);
         peaks.resize(16384);for(auto& v:stereoPeaks)v.resize(16384);
         for(int i=0;i<wet.getNumSamples();i++)for(int c=0;c<2;c++){
             auto& y=wet.getWritePointer(c)[i];
             if(!std::isfinite(y))y=0;
             auto& a=peaks[static_cast<size_t>(i)*peaks.size()/wet.getNumSamples()];
+            rms[c][size_t(i)*16384/wet.getNumSamples()]+=y*y;
             a=jmax(a,std::abs(y));auto& ch=stereoPeaks[c][static_cast<size_t>(i)*peaks.size()/wet.getNumSamples()];ch=jmax(ch,std::abs(y));
+        }
+        for(auto& channel:rms)for(size_t i=0;i<16384;i++){
+            size_t n=wet.getNumSamples();
+            auto count=((i+1)*n+16383)/16384-(i*n+16383)/16384;
+            channel[i]=std::sqrt(channel[i]/float(jmax(size_t(1),count)));
         }
     }
 };
