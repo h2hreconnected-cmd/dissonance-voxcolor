@@ -43,6 +43,24 @@ int main(int argc,char** argv){
     Project unity;auto u=std::make_shared<Buffer>(2,4096);
     for(int i=0;i<4096;i++){u->setSample(0,i,.13f*std::sin(i*.1f));u->setSample(1,i,.7f*std::cos(i*.07f));}
     unity.clips.push_back({u,0,0,4096});
+    // Check the interior so a fade alone cannot pass as an active effect.
+    for(int kind:{2,6})for(int ms:{10,50,100,500}){
+        Project shortClip;
+        int n=48*ms;
+        auto raw=std::make_shared<Buffer>(2,n);
+        for(int i=0;i<n;i++)for(int c=0;c<2;c++)
+            raw->setSample(c,i,float(.25*std::sin(.027*i+.00001*i*i)));
+        shortClip.clips.push_back({raw,0,0,n});
+        shortClip.regions.emplace_back(0,n,kind);
+        shortClip.regions.back().v[0]=100;
+        Render result(shortClip);
+        double energy=0,delta=0;
+        for(int i=n/4;i<3*n/4;i++){
+            float y=result.wet.getSample(0,i),x=raw->getSample(0,i);
+            energy+=y*y;delta+=(y-x)*(y-x);
+        }
+        if(!(delta>n*.00001&&energy>n*.001))return 70+kind;
+    }
     for(int kind=5;kind<12;kind++){
         Project trial=unity;
         trial.regions.emplace_back(128,3968,kind);

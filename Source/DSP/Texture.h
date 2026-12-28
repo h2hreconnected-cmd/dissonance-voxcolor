@@ -28,7 +28,11 @@ inline void texture(Buffer& out,const Paint& r,int rate,int lead){
                 }
                 case 6:{
                     double d=rate*.001*(v[1]+side*v[3]*.04+v[2]*.08*std::sin(sec*3+side));
-                    y=sample(i-d)*std::sqrt(1+side*v[4]*.01f);break;
+                    // Keep the lead vocal while the delayed voice builds up.
+                    double maxDelay=rate*.001*(v[1]+v[3]*.04+v[2]*.08);
+                    d=jmax(0.,d)*jmin(1.,.4*n/maxDelay);
+                    float onset=jlimit(0.f,1.f,float(i-d)/jmax(1,jmin(n/10,rate/500)));
+                    y=x+.5f*onset*sample(i-d)*std::sqrt(1+side*v[4]*.01f);break;
                 }
                 case 7:{
                     hp+=low(v[1])*(x-hp);lp+=low(v[2])*(x-hp-lp);

@@ -66,8 +66,10 @@ inline void stuffer(Buffer& out,const Paint& r,int rate,int lead){
     int division=r.v[1]<6?4:r.v[1]<12?8:r.v[1]<24?16:32;
     int slice=jlimit(1,n,roundToInt(rate*60.0/jlimit(20.f,400.f,r.bpm)*4/division));
     int repeats=jlimit(1,32,int(r.v[2]));
+    // A region shorter than one beat division would otherwise replay itself once.
+    if(repeats>1&&slice==n)slice=jmax(1,n/repeats);
     int gate=jlimit(1,slice,roundToInt(slice*r.v[4]*.01f));
-    int fade=jmin(gate/2,roundToInt(rate*r.v[5]*.001f));
+    int fade=jmin(gate/4,roundToInt(rate*r.v[5]*.001f));
     Buffer source(2,n);for(int c=0;c<2;c++)source.copyFrom(c,0,out,c,pos,n);
     for(int c=0;c<2;c++)for(int i=0;i<n;i++){
         int step=i/slice,k=i%slice,base=(step/repeats)*repeats*slice;
