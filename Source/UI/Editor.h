@@ -2,6 +2,18 @@
 #include "About.h"
 namespace vox {
 struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
+    void drawTooltip(Graphics& g,const String& tip,int width,int height) override {
+        auto box=Rectangle<float>(0,0,float(width),float(height)).reduced(.5f);
+        g.setColour(Colour(0xff19181f));g.fillRoundedRectangle(box,5);
+        g.setColour(Colour(0xff776890));g.drawRoundedRectangle(box,5,1);
+        g.setColour(Colour(0xfff3effc));
+       #if JUCE_WINDOWS
+        g.setFont(Font(FontOptions("Segoe UI",14.f,Font::plain)));
+       #else
+        g.setFont(Font(FontOptions(14.f)));
+       #endif
+        g.drawFittedText(tip,5,2,width-10,height-4,Justification::centred,3);
+    }
     void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider& slider) override {
         auto b=Rectangle<float>(float(x),float(y),float(w),float(h)).reduced(8);
         float r=jmax(8.f,jmin(b.getWidth(),b.getHeight())*.5f), cx=b.getCentreX(),cy=b.getCentreY();
@@ -216,7 +228,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("REDO",772,24,72,[this]{history(redo,undo);});
         add("LAYERS",852,24,92,[this]{layers=!layers;refresh();},"Compact / layers");
         add("SETTINGS",952,24,108,[this]{settings();});
-        add("ABOUT",1068,24,92,[this]{about.setVisible(true);about.toFront(true);about.grabKeyboardFocus();});
+        add("ABOUT",1068,24,92,[this]{about.openFor(brush);});
         for(int i=0;i<12;i++){
             auto id=fxName(i);
             add(id,40+i*94,70,88,[this,i]{select=false;
