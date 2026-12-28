@@ -266,8 +266,10 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             menu.addItem(1,"Save brush",true);
             menu.addItem(2,"Recall brush",savedBrush[brush].has_value());
             menu.addItem(3,"Reset parameters");
+            auto safe=SafePointer<Panel>(this);
+            const int kind=brush;
             menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("PRESET")),
-                [safe=SafePointer<Panel>(this),kind=brush](int id){
+                [safe,kind](int id){
                     if(!safe||!id||safe->brush!=kind)return;
                     auto& slot=safe->savedBrush[kind];
                     auto& target=safe->fx();
