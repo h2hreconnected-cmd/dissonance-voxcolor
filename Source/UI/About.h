@@ -1,4 +1,5 @@
 #pragma once
+#include "FXGuide.h"
 namespace vox {
 struct About final:juce::Component{
     Family& family;

@@ -1,4 +1,5 @@
 #include "../Source/Core/PlaybackEngine.h"
+#include "../Source/UI/FXGuide.h"
 #include <iostream>
 using namespace vox;
 int main(int argc,char** argv){
@@ -24,6 +25,14 @@ int main(int argc,char** argv){
         editor.reset();plugin->releaseResources();
         std::cout<<"VST3 load and editor OK";
         return 0;
+    }
+    if(parameterHint(0,0)!=String::fromUTF8(u8"\u0423\u0440\u043e\u0432\u0435\u043d\u044c \u0440\u0435\u0432\u0435\u0440\u0431\u0435\u0440\u0430\u0446\u0438\u0438"))return 90;
+    for(int id=0;id<12;id++){
+        auto russian=[](String hint){
+            return hint.isNotEmpty()&&hint[0]>=0x410&&hint[0]<=0x44f&&!hint.containsChar(0xfffd);
+        };
+        if(!russian(effectDescription(id)))return 91;
+        for(int k=0;k<(id==3?7:6);k++)if(!russian(parameterHint(id,k)))return 92;
     }
     Project p;
     auto d=std::make_shared<Buffer>(2,24000);d->clear();

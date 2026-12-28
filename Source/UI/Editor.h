@@ -65,8 +65,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     int sizeMs=0;
     double lastDraft=0;
     Paint defaults[12]={{0,1,0},{0,1,1},{0,1,2},{0,1,3},{0,1,4},{0,1,5},{0,1,6},{0,1,7},{0,1,8},{0,1,9},{0,1,10},{0,1,11}};
-    Colour fxColour(int k)const{if(k>=5)return Colour::fromHSV(.09f*(k-5)+.07f,.47f,.96f,1.f);return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
-    String fxName(int k)const{if(k>=5)return StringArray{"TAPE","DOUBLE","PHONE","RISE","FREEZE","WARP","REVERSE"}[k-5];return k==4?"OCTAVE UP":k==3?"THROWVOX":k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
+    Colour fxColour(int k)const{return effectInk(k);}
+    String fxName(int k)const{return effectTitle(k);}
     Colour violet{0xffc29bf9},red{0xffff7587},muted{0xffb3a8c7};
     Image face=ImageFileFormat::loadFrom(BinaryData::paint_png,BinaryData::paint_pngSize);
     Image horns=ImageFileFormat::loadFrom(BinaryData::horns_png,BinaryData::horns_pngSize);
@@ -145,8 +145,17 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     void add(String id,int x,int y,int w,std::function<void()> fn,String hint={}){
         auto& b=buttons[id];b=std::make_unique<TextButton>(id);
         b->setBounds(x,y,w,y==70?42:30);b->onClick=fn;
-        const std::map<String,String> ru={{"POWER",String::fromUTF8(u8"Включить или отключить обработку")},{"OPEN",String::fromUTF8(u8"Открыть WAV или сессию .dissonance")},{"SAVE",String::fromUTF8(u8"Сохранить сессию")},{"UNDO",String::fromUTF8(u8"Отменить действие")},{"REDO",String::fromUTF8(u8"Повторить действие")},{"LAYERS",String::fromUTF8(u8"Переключить отображение слоёв")},{"SETTINGS",String::fromUTF8(u8"Настройки")},{"ABOUT",String::fromUTF8(u8"О плагине")},{"CAPTURE",String::fromUTF8(u8"Начать или завершить запись входного сигнала")},{"PLAY",String::fromUTF8(u8"Воспроизвести")},{"PAUSE",String::fromUTF8(u8"Пауза")},{"STOP",String::fromUTF8(u8"Остановить")},{"WET",String::fromUTF8(u8"Переключить исходный и обработанный звук")},{"SYNC",String::fromUTF8(u8"Синхронизация с DAW")},{"NORM",String::fromUTF8(u8"Нормализовать исходный сигнал")},{"SELECT",String::fromUTF8(u8"Выбрать и переместить область")},{"PAINT",String::fromUTF8(u8"Нанести эффект на участок")},{"CLEAR FX",String::fromUTF8(u8"Удалить все эффекты")},{"WAV",String::fromUTF8(u8"Экспорт WAV")},{"DRAG OUT",String::fromUTF8(u8"Подготовить WAV для перетаскивания")},{"NEW",String::fromUTF8(u8"Создать новую сессию")},{"SPLIT",String::fromUTF8(u8"Разделить клип")},{"DELETE",String::fromUTF8(u8"Удалить выделенное")},{"ORDER",String::fromUTF8(u8"Изменить порядок обработки")},{"-",String::fromUTF8(u8"Отдалить")},{"+",String::fromUTF8(u8"Приблизить")},{"FIT",String::fromUTF8(u8"Показать всю дорожку")},{"MODE",String::fromUTF8(u8"Характер обработки")}};
-        auto tr=ru.find(id);b->setTooltip(tr!=ru.end()?tr->second:hint.isNotEmpty()&&y==117?hint:String::fromUTF8(b->isEnabled()?u8"Выбрать эффектор":u8"В разработке"));
+        static const std::map<String,String> ru={{"POWER",String::fromUTF8(u8"Включить или отключить обработку")},{"OPEN",String::fromUTF8(u8"Открыть WAV или сессию .dissonance")},{"SAVE",String::fromUTF8(u8"Сохранить сессию")},{"UNDO",String::fromUTF8(u8"Отменить действие")},{"REDO",String::fromUTF8(u8"Повторить действие")},{"LAYERS",String::fromUTF8(u8"Переключить отображение слоёв")},{"SETTINGS",String::fromUTF8(u8"Настройки")},{"ABOUT",String::fromUTF8(u8"О плагине")},{"CAPTURE",String::fromUTF8(u8"Начать или завершить запись входного сигнала")},{"PLAY",String::fromUTF8(u8"Воспроизвести")},{"PAUSE",String::fromUTF8(u8"Пауза")},{"STOP",String::fromUTF8(u8"Остановить")},{"WET",String::fromUTF8(u8"Переключить исходный и обработанный звук")},{"SYNC",String::fromUTF8(u8"Синхронизация с DAW")},{"NORM",String::fromUTF8(u8"Нормализовать исходный сигнал")},{"SELECT",String::fromUTF8(u8"Выбрать и переместить область")},{"PAINT",String::fromUTF8(u8"Нанести эффект на участок")},{"CLEAR FX",String::fromUTF8(u8"Удалить все эффекты")},{"WAV",String::fromUTF8(u8"Экспорт WAV")},{"DRAG OUT",String::fromUTF8(u8"Подготовить WAV для перетаскивания")},{"NEW",String::fromUTF8(u8"Создать новую сессию")},{"SPLIT",String::fromUTF8(u8"Разделить клип")},{"DELETE",String::fromUTF8(u8"Удалить выделенное")},{"ORDER",String::fromUTF8(u8"Изменить порядок обработки")},{"-",String::fromUTF8(u8"Отдалить")},{"+",String::fromUTF8(u8"Приблизить")},{"FIT",String::fromUTF8(u8"Показать всю дорожку")},{"MODE",String::fromUTF8(u8"Характер обработки")}};
+        static const std::map<String,String> tools={
+            {"SIZE",String::fromUTF8(u8"Длина мазка в миллисекундах или свободное рисование")},
+            {"AMOUNT",String::fromUTF8(u8"Сила мазка независимо от баланса эффекта")},
+            {"ANIM",String::fromUTF8(u8"Включить или остановить анимацию маскота")},
+            {"PRESET",String::fromUTF8(u8"Сохранить, загрузить или сбросить настройки кисти")}
+        };
+        if(auto it=ru.find(id);it!=ru.end())b->setTooltip(it->second);
+        else if(auto tool=tools.find(id);tool!=tools.end())b->setTooltip(tool->second);
+        else b->setTooltip(hint);
+
         b->setColour(TextButton::buttonColourId,Colour(0xff2c233a));
         b->setColour(TextButton::buttonOnColourId,Colour(0xff704b99));
         addAndMakeVisible(*b);
@@ -182,7 +191,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             s.setBounds(knobX(i),608,124,96);
             s.setVisible(i<knobCount());if(i==6&&brush!=3)continue;
             s.setRange(a.lo,a.hi,a.step);s.setTextValueSuffix(a.unit);
-            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(String::fromUTF8(brush>=5?a.name:brush==4?std::array<const char*,6>{u8"Баланс обработки",u8"Высота голоса",u8"Форманты",u8"Расстройка голосов",u8"Ширина стерео",u8"Тембр"}[i]:brush==3?std::array<const char*,7>{u8"Баланс обработки",u8"Интервал эха",u8"Обратная связь",u8"Ширина стерео",u8"Срез низких",u8"Срез высоких",u8"Приглушение эха"}[i]:brush==2?std::array<const char*,6>{u8"Баланс обработки",u8"Деление ритма",u8"Количество повторов",u8"Затухание",u8"Длительность повтора",u8"Сглаживание"}[i]:brush==1?std::array<const char*,6>{u8"Высота",u8"Форманты",u8"Насыщение",u8"Глубина",u8"Баланс",u8"Характер"}[i]:std::array<const char*,6>{u8"Баланс",u8"Размер",u8"Затухание",u8"Предзадержка",u8"Фильтр низких",u8"Фильтр высоких"}[i]));
+            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(parameterHint(brush,i));
             s.setValue(r.v[i],dontSendNotification);
             s.setColour(Slider::rotarySliderFillColourId,fxColour(brush));
         }
@@ -212,7 +221,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             auto id=fxName(i);
             add(id,40+i*94,70,88,[this,i]{select=false;
                 if(brush!=i||selected<0){selected=clip=-1;from=to=0;}
-                brush=i;refresh();});
+                brush=i;refresh();},effectDescription(i));
             btn(id).setColour(TextButton::buttonOnColourId,fxColour(i));
         }
         btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
@@ -268,9 +277,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         mark("ANIM",true);
         add("PRESET",140,616,94,[this]{
             PopupMenu menu;
-            menu.addItem(1,"Save brush",true);
-            menu.addItem(2,"Recall brush",savedBrush[brush].has_value());
-            menu.addItem(3,"Reset parameters");
+            menu.addItem(1,String::fromUTF8(u8"Сохранить кисть"),true);
+            menu.addItem(2,String::fromUTF8(u8"Загрузить кисть"),savedBrush[brush].has_value());
+            menu.addItem(3,String::fromUTF8(u8"Сбросить настройки"));
             auto safe=SafePointer<Panel>(this);
             const int kind=brush;
             menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("PRESET")),
