@@ -189,16 +189,27 @@ struct Render {
         wet.makeCopyOf(dry);
         for(auto& r:p.regions){
             if(p.masterMix==0)break;
-            if(r.bypass)continue;
+            if(r.bypass||r.amount<=0)continue;
             if((r.fx==1?r.v[4]:r.v[0])<=0)continue;
             Buffer preserved;
-            if(r.channel!=0)preserved.makeCopyOf(wet);
+            int start=lead+r.a-tail(r,rate),length=r.b-r.a+tail(r,rate)+postTail(r,rate);
+            if(r.channel||r.amount<100){
+                preserved.setSize(2,length);
+                for(int c=0;c<2;c++)preserved.copyFrom(c,0,wet,c,start,length);
+            }
             if(r.fx==4)octaveUp(wet,r,rate,lead);
             else if(r.fx==3)throwvox(wet,r,rate,lead);
             else if(r.fx==2)stuffer(wet,r,rate,lead);
             else if(r.fx==1)demon(wet,r,rate,lead);
             else {backverbPost(wet,r,rate,lead);backverb(wet,r,rate,lead);}
-            if(r.channel!=0){int untouched=r.channel==1?1:0;wet.copyFrom(untouched,0,preserved,untouched,0,wet.getNumSamples());}
+            if(r.channel||r.amount<100)for(int c=0;c<2;c++){
+                if(r.channel&&r.channel!=c+1)wet.copyFrom(c,start,preserved,c,0,length);
+                else if(r.amount<100)for(int i=0;i<length;i++){
+                    float original=preserved.getSample(c,i);
+                    auto& x=wet.getWritePointer(c)[start+i];
+                    x=original+(x-original)*r.amount*.01f;
+                }
+            }
         }
         if(p.masterMix!=100){float mix=p.masterMix*.01f;for(int c=0;c<2;c++)for(int i=0;i<wet.getNumSamples();i++){float x=dry.getSample(c,i);wet.setSample(c,i,x+(wet.getSample(c,i)-x)*mix);}}
         if(p.outputDb!=0){float gain=Decibels::decibelsToGain(p.outputDb);wet.applyGain(gain);dry.applyGain(gain);}

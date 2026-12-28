@@ -63,6 +63,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     bool snap=false;
     int savedRevision=-1; double lastAutosave=0;
     bool layers=false,select=false,gesture=false,dragging=false;
+    int sizeMs=0;
     Paint defaults[5]={{0,1,0},{0,1,1},{0,1,2},{0,1,3},{0,1,4}};
     Colour fxColour(int k)const{return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
     String fxName(int k)const{return k==4?"OCTAVE UP":k==3?"THROWVOX":k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
@@ -113,6 +114,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     }
     void refresh(){
         auto& r=fx();
+        btn("AMOUNT").setButtonText("AMT "+String(int(r.amount))+"%");
+        btn("SIZE").setButtonText(sizeMs?"SIZE "+String(sizeMs):String("SIZE FREE"));
         master[0].setValue(p.inputDb,dontSendNotification);master[1].setValue(p.masterMix,dontSendNotification);master[2].setValue(p.outputDb,dontSendNotification);
         for(int i=0;i<7;i++){
             auto& s=knobs[i];auto& a=params[brush][i];
@@ -193,6 +196,12 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             int target=ch==0?1:ch==1?0:2;
             add(StringArray{"L","L+R","R"}[ch],980+60*ch,117,54,[this,target]{if(selected>=0)checkpoint();fx().channel=target;if(selected>=0)publish();else refresh();},String::fromUTF8(u8"Канал обработки"));
         }
+        add("SIZE",42,676,93,[this]{sizeMs=sizeMs==0?50:sizeMs==50?100:sizeMs==100?250:sizeMs==250?500:0;refresh();});
+        add("AMOUNT",138,676,96,[this]{
+            if(selected>=0)checkpoint();
+            fx().amount=fx().amount<=0?100:fx().amount-25;
+            if(selected>=0)publish();else refresh();
+        });
         add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==0||brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
@@ -413,6 +422,14 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         if(!wave.contains(ev.getPosition()))return;
         anchor=tip=jlimit(0,p.size(),snapped(at(ev.x)));hit=0;
         selected=clip=-1;
+        if(ev.mods.isRightButtonDown()){
+            for(int i=int(p.regions.size())-1;i>=0;i--){
+                auto& r=p.regions[i];
+                if(anchor<r.a||anchor>=r.b||(r.channel==1&&ev.y>=316)||(r.channel==2&&ev.y<316))continue;
+                checkpoint();p.regions.erase(p.regions.begin()+i);resetSelection();publish();return;
+            }
+            anchor=-1;refresh();return;
+        }
         if(select&&!ev.mods.isShiftDown()){
             if(ev.y<414){
                 for(int i=int(p.regions.size())-1;i>=0;i--){
@@ -448,7 +465,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         if(miniDrag){miniDrag=false;return;}
         if(anchor<0)return;
         int start=anchor;anchor=-1;
-        if(ev.getDistanceFromDragStart()<3){e.seek(at(ev.x));return;}
+        if(!select&&sizeMs)tip=jmin(p.size(),start+roundToInt(p.rate*.001*sizeMs));
+        else if(ev.getDistanceFromDragStart()<3){e.seek(at(ev.x));return;}
         int d=tip-start;
         if(select&&hit){
             int a=hit==2?from:from+d,b=hit==1?to:to+d;
