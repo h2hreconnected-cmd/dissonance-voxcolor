@@ -155,6 +155,20 @@ int main(int argc,char** argv){
     if(engine.busy()||!engine.view())return 5;
     Buffer buffer(2,512);engine.play();engine.seek(3000);engine.process(buffer,nullptr);
     if(engine.position!=3512||buffer.getMagnitude(0,512)<=0)return 6;
+    Project preview=engine.snapshot();
+    preview.regions.emplace_back(3000,6000,5);
+    int revision=engine.version();
+    engine.audition(preview,revision);
+    for(int i=0;i<500&&engine.busy();i++)Thread::sleep(10);
+    if(engine.busy()||engine.snapshot().regions.size()!=2||engine.version()!=revision)return 66;
+    Render expected(preview);
+    auto audition=engine.view();
+    if(!audition||audition->lead!=expected.lead)return 67;
+    for(int c=0;c<2;c++)for(int i=0;i<expected.wet.getNumSamples();i++)
+        if(std::abs(audition->wet.getSample(c,i)-expected.wet.getSample(c,i))>1.e-5f)return 68;
+    engine.cancelAudition();
+    for(int i=0;i<500&&engine.busy();i++)Thread::sleep(10);
+    if(engine.busy()||!engine.playing)return 69;
     engine.startCapture(512);engine.process(buffer,nullptr);
     auto recorded=engine.take();
     if(engine.count!=512||recorded->getSample(0,2)!=buffer.getSample(0,2))return 7;

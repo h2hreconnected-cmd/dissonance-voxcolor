@@ -173,22 +173,30 @@ struct Render {
     std::vector<float> peaks;
     std::array<std::vector<float>,2> stereoPeaks;
     std::array<std::vector<float>,2> rms;
-    explicit Render(const Project& p):rate(p.rate){
+    explicit Render(const Project& p,const Render* base=nullptr):rate(p.rate){
         if(p.masterMix>0)for(auto& r:p.regions)lead=jmax(lead,tail(r,rate)-r.a);
         sourceLength=p.size();if(p.masterMix>0)for(auto& r:p.regions)post=jmax(post,r.b+postTail(r,rate)-sourceLength);
-        dry.setSize(2,p.size()+lead+post);dry.clear();
-        for(auto& clip:p.clips)
-            for(int c=0;c<2;c++)dry.copyFrom(c,lead+clip.at,*clip.data,c,clip.offset,clip.length);
-        for(int c=0;c<2;c++)for(int i=0;i<dry.getNumSamples();i++){
-            float& x=dry.getWritePointer(c)[i];
-            if(!std::isfinite(x))x=0;
-            
+        // A temporary appended stroke can reuse all prior effects before master processing.
+        bool append=base&&!p.regions.empty()&&base->lead==lead&&base->post==post&&
+                    p.masterMix==100&&p.outputDb==0&&sourceLength==base->sourceLength&&rate==base->rate;
+        if(append){
+            dry.makeCopyOf(base->dry);
+            wet.makeCopyOf(base->wet);
+        }else{
+            dry.setSize(2,p.size()+lead+post);dry.clear();
+            for(auto& clip:p.clips)
+                for(int c=0;c<2;c++)dry.copyFrom(c,lead+clip.at,*clip.data,c,clip.offset,clip.length);
+            for(int c=0;c<2;c++)for(int i=0;i<dry.getNumSamples();i++){
+                float& x=dry.getWritePointer(c)[i];
+                if(!std::isfinite(x))x=0;
+            }
+            float peak=dry.getNumSamples()?jmax(dry.getMagnitude(0,dry.getNumSamples()),dry.getMagnitude(1,dry.getNumSamples())):0;
+            if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
+            if(p.inputDb!=0)dry.applyGain(Decibels::decibelsToGain(p.inputDb));
+            wet.makeCopyOf(dry);
         }
-        float peak=dry.getNumSamples()?jmax(dry.getMagnitude(0,dry.getNumSamples()),dry.getMagnitude(1,dry.getNumSamples())):0;
-        if(p.norm&&peak>1.e-9f)dry.applyGain(1/peak);
-        if(p.inputDb!=0)dry.applyGain(Decibels::decibelsToGain(p.inputDb));
-        wet.makeCopyOf(dry);
-        for(auto& r:p.regions){
+        for(size_t index=append?p.regions.size()-1:0;index<p.regions.size();++index){
+            const auto& r=p.regions[index];
             if(p.masterMix==0)break;
             if(r.bypass||r.amount<=0)continue;
             if((r.fx==1?r.v[4]:r.v[0])<=0)continue;

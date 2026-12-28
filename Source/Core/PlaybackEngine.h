@@ -9,6 +9,9 @@ class PlaybackEngine {
     std::mutex model;
     std::condition_variable change;
     Project project;
+    std::optional<Project> draft;
+    std::shared_ptr<Render> baseRender;
+    std::atomic<int> request{0};
     bool quit=false;
     std::atomic<int> revision{0},ready{0};
     CriticalSection audio;
@@ -20,15 +23,17 @@ class PlaybackEngine {
     void run(){
         std::unique_lock<std::mutex> guard(model);
         for(;;){
-            change.wait(guard,[&]{return quit||ready!=revision.load();});
+            change.wait(guard,[&]{return quit||ready!=request.load();});
             if(quit)return;
-            int version=revision;
-            Project copy=project;
+            int version=request;
+            Project copy=draft?*draft:project;
+            auto base=draft&&copy.regions.size()==project.regions.size()+1?baseRender:nullptr;
             guard.unlock();
             std::shared_ptr<Render> result;
-            try { result=std::make_shared<Render>(copy); } catch(...) {}
+            try { result=std::make_shared<Render>(copy,base.get()); } catch(...) {}
             guard.lock();
-            if(version==revision){
+            if(version==request){
+                if(!draft)baseRender=result;
                 std::shared_ptr<Render> retired;
                 const ScopedLock swap(audio);
                 retired.swap(previous);
@@ -65,9 +70,23 @@ public:
     }
     Project snapshot(){std::lock_guard<std::mutex> g(model);return project;}
     int version()const{return revision;}
-    bool busy() const{return ready!=revision.load();}
+    bool busy() const{return ready!=request.load();}
+    void audition(Project temporary,int base){
+        std::lock_guard<std::mutex> g(model);
+        if(base!=revision||busy())return;
+        draft=std::move(temporary);
+        ++request;
+        change.notify_one();
+    }
+    void cancelAudition(){
+        std::lock_guard<std::mutex> g(model);
+        if(!draft)return;
+        draft.reset();
+        ++request;
+        change.notify_one();
+    }
     void submit(const Project& p){
-        {std::lock_guard<std::mutex> g(model);project=p;++revision;}
+        {std::lock_guard<std::mutex> g(model);draft.reset();project=p;++revision;++request;}
         change.notify_one();
     }
     std::shared_ptr<Render> view(){const ScopedLock g(audio);return current;}

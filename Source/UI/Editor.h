@@ -47,8 +47,7 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         if(hover||down)c=c.brighter(down?.2f:.1f);
         g.setColour(c);g.fillRoundedRectangle(bounds,5);
         if(card){g.setColour(Colour(0xff48434c));g.drawRoundedRectangle(bounds,5,1);
-            auto name=b.getButtonText();auto accent=name.startsWith("BACKVERB")?Colour(0xffb78cf0):name.startsWith("STUFFER")?Colour(0xff64b4ff):name.startsWith("THROW")?Colour(0xffed76c8):name.startsWith("DEMON")?Colour(0xffff6577):Colour(0xff75decf);
-            accent=b.findColour(TextButton::buttonOnColourId);g.setColour(accent.withAlpha(b.isEnabled()?1.f:.4f));g.fillRoundedRectangle(bounds.getCentreX()-bounds.getWidth()*.23f,7,bounds.getWidth()*.46f,2,1);
+            auto accent=b.findColour(TextButton::buttonOnColourId);g.setColour(accent.withAlpha(b.isEnabled()?1.f:.4f));g.fillRoundedRectangle(bounds.getCentreX()-bounds.getWidth()*.23f,7,bounds.getWidth()*.46f,2,1);
         }
     }
 };
@@ -64,6 +63,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     int savedRevision=-1; double lastAutosave=0;
     bool layers=false,select=false,gesture=false,dragging=false;
     int sizeMs=0;
+    double lastDraft=0;
     Paint defaults[12]={{0,1,0},{0,1,1},{0,1,2},{0,1,3},{0,1,4},{0,1,5},{0,1,6},{0,1,7},{0,1,8},{0,1,9},{0,1,10},{0,1,11}};
     Colour fxColour(int k)const{if(k>=5)return Colour::fromHSV(.09f*(k-5)+.07f,.47f,.96f,1.f);return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
     String fxName(int k)const{if(k>=5)return StringArray{"TAPE","DOUBLE","PHONE","RISE","FREEZE","WARP","REVERSE"}[k-5];return k==4?"OCTAVE UP":k==3?"THROWVOX":k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
@@ -85,7 +85,33 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         g.setImageResamplingQuality(Graphics::lowResamplingQuality);
         g.setOpacity(enabled?1.f:.46f);
         g.drawImage(brush==1?horns:face,42,580,98,55,0,0,256,144);
-        g.setColour(ink.withAlpha(.6f*mix*loud));
+        // Keep the face clear. Draw each signature inside the right margin.
+        if(mix>0){
+            float strength=mix*(.65f+.35f*loud);
+            auto dot=[&](int x,int y,float alpha){
+                g.setColour(ink.withAlpha(jlimit(0.f,1.f,alpha*strength)));
+                g.fillRect(119+x*3,582+y*3,3,3);
+            };
+            for(int j=0;j<6;j++){
+                float u=j/5.f;
+                int pulse=int(phase*6);
+                switch(brush){
+                    case 0: for(int k=0;k<3;k++)dot(j,3+k*4,1-u*.8f);break;
+                    case 1: dot(j,6-std::abs(3-j),1);dot(j,7+std::abs(3-j),1);break;
+                    case 2: for(int k=0;k<3;k++)dot(j,3+k*3,(j+pulse)%2?.25f:1.f);break;
+                    case 3: dot(j,2+(j+pulse)%6*2,1-u*.7f);break;
+                    case 4: dot(j,3+std::abs(3-j),1);dot(j,9+std::abs(3-j),.7f);break;
+                    case 5: dot(j,7+roundToInt((1+r.v[2]*.03f)*std::sin(phase*6.28f+j)),1);break;
+                    case 6: dot(1,4+j,1);dot(3+int(r.v[3]*.02f),4+j,.8f);break;
+                    case 7: dot(j,3,1);dot(j,11,1);dot(2,4+j,.6f);break;
+                    case 8: dot(j,12-roundToInt(10*std::pow(u,r.v[2])),1);break;
+                    case 9: dot(j,7,1);dot(3,4+j,1);dot(j,4+j,.8f);dot(j,10-j,.8f);break;
+                    case 10: dot(j,(j*7+pulse)%13,1);dot(j,(j*3+2*pulse)%13,.7f);break;
+                    case 11: dot(std::abs(3-j),4+j,1);dot(2+std::abs(3-j),4+j,.8f);break;
+                }
+            }
+        }
+        g.setColour(ink.withAlpha(jlimit(0.f,1.f,.6f*mix*loud)));
         for(int x:{90,102})g.fillEllipse(float(x-3),604.f,6.f,4.f);
         for(int i=0;i<4;i++){
             float t=std::fmod(phase+i*.25f,1.f);
@@ -93,9 +119,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             g.fillRect(112.f+6*t+std::sin(t*9)*3,624.f-39*t,3.f,3.f);
         }
         g.setColour(ink);
-        for(int k=0;k<6;k++){
+        for(int k=0;k<(brush==3?7:6);k++){
             auto& spec=params[brush][k];
-            float value=float((r.v[k]-spec.lo)/(spec.hi-spec.lo));
+            float value=jlimit(0.f,1.f,float((r.v[k]-spec.lo)/(spec.hi-spec.lo)));
             float height=2+value*14+mix*loud*8;
             g.fillRect(43.f+k*3,635-height,2.f,height);
         }
@@ -230,7 +256,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("SIZE",42,676,93,[this]{sizeMs=sizeMs==0?50:sizeMs==50?100:sizeMs==100?250:sizeMs==250?500:0;refresh();});
         add("AMOUNT",138,676,96,[this]{
             if(selected>=0)checkpoint();
-            fx().amount=fx().amount<=0?100:fx().amount-25;
+            fx().amount=fx().amount<=0?100:jmax(0.f,fx().amount-25);
             if(selected>=0)publish();else refresh();
         });
         add("ANIM",42,642,65,[this]{animate=!animate;mark("ANIM",animate);});
@@ -270,7 +296,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         addChildComponent(about);about.setBounds(getLocalBounds());about.setVisible(!proc.family.activated);
         refresh();startTimerHz(60);
     }
-    ~Panel() override { stopTimer(); setLookAndFeel(nullptr); }
+    ~Panel() override { stopTimer(); e.cancelAudition(); setLookAndFeel(nullptr); }
     MouseCursor pencilCursor(){
         Image img(Image::ARGB,32,32,true);Graphics g(img);
         Path p;p.startNewSubPath(3,28);p.lineTo(6,19);p.lineTo(23,2);p.lineTo(29,8);p.lineTo(12,25);p.closeSubPath();
@@ -411,7 +437,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         return writer->writeFromAudioSampleBuffer(view->wet,a+lead(),b-a)&&writer->flush();
     }
     void exportMenu(bool drag){
-        if(!p.size()||e.busy()||view!=e.view()){message="Load audio or wait for render";return;}
+        if(anchor>=0||!p.size()||e.busy()||view!=e.view()){message="Load audio or wait for render";return;}
         PopupMenu m;
         m.addItem(1,"Full + tails");m.addItem(2,"Full / trim tails");
         m.addItem(3,"Selection + tails",to>from);m.addItem(4,"Selection / trim tails",to>from);
@@ -510,11 +536,34 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             else {int right=pan+span();int desired=jmax(1,span()+miniEdge*delta);zoom=jlimit(1,64,roundToInt(double(total())/desired));if(miniEdge<0)pan=right-span();miniStart=ev.x;}
             navigation();return;
         }
-        if(anchor>=0){tip=jmax(0,snapped(at(ev.x)));repaint();}
+        if(anchor<0)return;
+        tip=!select&&sizeMs?jmin(p.size(),anchor+roundToInt(p.rate*.001*sizeMs)):jmax(0,snapped(at(ev.x)));
+        repaint();
+        auto now=Time::getMillisecondCounterHiRes();
+        if(!(e.playing||e.sync)||e.busy()||now-lastDraft<80||ev.getDistanceFromDragStart()<3)return;
+        Project trial=p;
+        if(!select&&trial.regions.size()<256){
+            auto stroke=defaults[brush];
+            stroke.a=jmin(anchor,tip);stroke.b=jmin(p.size(),jmax(anchor,tip));
+            if(stroke.a>=stroke.b)return;
+            stroke.bpm=float(e.bpm>0?jlimit(20.,400.,e.bpm.load()):120.);
+            trial.regions.push_back(stroke);
+        }else if(select&&hit&&selected>=0){
+            auto& stroke=trial.regions[size_t(selected)];
+            if(hit!=2)stroke.a+=tip-anchor;
+            if(hit!=1)stroke.b+=tip-anchor;
+            if(stroke.a<0||stroke.a>=stroke.b||stroke.b>p.size())return;
+        }else return;
+        lastDraft=now;
+        e.audition(std::move(trial),version);
     }
     void mouseUp(const MouseEvent& ev)override{
         if(miniDrag){miniDrag=false;return;}
         if(anchor<0)return;
+        struct EndDraft {
+            PlaybackEngine& engine;
+            ~EndDraft(){engine.cancelAudition();}
+        } endDraft{e};
         int start=anchor;anchor=-1;
         if(!select&&sizeMs)tip=jmin(p.size(),start+roundToInt(p.rate*.001*sizeMs));
         else if(ev.getDistanceFromDragStart()<3){e.seek(at(ev.x));return;}
