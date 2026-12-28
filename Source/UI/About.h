@@ -49,7 +49,7 @@ struct About final:juce::Component{
         chosen=(chosen+step+12)%12;hover=-1;repaint();return true;
     }
     static Rectangle<int> tile(int i){return {502+138*(i%4),165+114*(i/4),130,106};}
-    int hit(Point<int> pos)const{
+    int hit(juce::Point<int> pos)const{
         for(int i=0;i<12;i++)if(tile(i).contains(pos))return i;
         return -1;
     }
