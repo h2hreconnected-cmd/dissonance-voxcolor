@@ -48,13 +48,22 @@ inline void octaveUp(Buffer& out,const Paint& r,int rate,int lead){
     };
     if(!shift(shifted,v[1]-v[3]*.01f))return;
     if(v[3]>0&&!shift(other,v[1]+v[3]*.01f))return;
+    // Estimate a linked gain for both shifted channels. Keep the dry harmony at unity.
+    double originalEnergy=0,shiftEnergy=0;
+    for(int c=0;c<2;c++)for(int i=0;i<n;i++){
+        float x=input.getSample(c,pad+i);
+        float y=(c&&v[3]>0?other:shifted).getSample(c,pad+i);
+        originalEnergy+=x*x;
+        shiftEnergy+=y*y;
+    }
+    float match=shiftEnergy>1.e-9?jlimit(.5f,4.f,float(std::sqrt(originalEnergy/shiftEnergy))):1.f;
     float lp[2]={};float coeff=1-std::exp(-6.283185f*(1000.f+v[5]*170.f)/rate);
     for(int i=0;i<n;i++){
         float a=shifted.getSample(0,pad+i),b=v[3]>0?other.getSample(1,pad+i):shifted.getSample(1,pad+i);
         float mid=(a+b)*.5f, width=v[4]*.01f,wet[2]={mid+(a-mid)*width,mid+(b-mid)*width};
         float mix=v[0]*.01f*edge(i,n,rate,r.fadeMs);
         for(int c=0;c<2;c++){
-            float x=out.getSample(c,pos+i);lp[c]+=coeff*(wet[c]-lp[c]);
+            float x=out.getSample(c,pos+i);lp[c]+=coeff*(match*wet[c]-lp[c]);
             float y=r.mode==0?lp[c]:x+lp[c];
             out.setSample(c,pos+i,x+(y-x)*mix);
         }

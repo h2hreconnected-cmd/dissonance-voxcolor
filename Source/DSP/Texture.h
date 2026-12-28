@@ -13,7 +13,8 @@ inline void texture(Buffer& out,const Paint& r,int rate,int lead){
             return data[k]+float(t-k)*(data[jmin(k+1,n-1)]-data[k]);
         };
         auto low=[rate](float hz){return 1.f-std::exp(-6.2831853f*hz/rate);};
-        float lp=0,hp=0;
+        float lp=0,hp=0,hp2=0,hp3=0,lp2=0,lp3=0;
+        const float highPass=low(v[1]),lowPass=low(v[2]);
         double phase=0;
         const float side=c?1.f:-1.f;
         for(int i=0;i<n;i++){
@@ -32,12 +33,21 @@ inline void texture(Buffer& out,const Paint& r,int rate,int lead){
                     double maxDelay=rate*.001*(v[1]+v[3]*.04+v[2]*.08);
                     d=jmax(0.,d)*jmin(1.,.4*n/maxDelay);
                     float onset=jlimit(0.f,1.f,float(i-d)/jmax(1,jmin(n/10,rate/500)));
-                    y=x+.5f*onset*sample(i-d)*std::sqrt(1+side*v[4]*.01f);break;
+                    y=x+.75f*onset*sample(i-d)*std::sqrt(1+side*v[4]*.01f)*Decibels::decibelsToGain(v[5]);break;
                 }
                 case 7:{
-                    hp+=low(v[1])*(x-hp);lp+=low(v[2])*(x-hp-lp);
+                    // Band-limit the saturated voice before reducing bit depth.
+                    float phone=std::tanh(x*(1+.1f*v[4]));
+                    for(float* state:{&hp,&hp2,&hp3}){
+                        *state+=highPass*(phone-*state);
+                        phone-=*state;
+                    }
+                    for(float* state:{&lp,&lp2,&lp3}){
+                        *state+=lowPass*(phone-*state);
+                        phone=*state;
+                    }
                     float steps=std::exp2(v[3]-1);
-                    y=std::round(std::tanh(lp*(1+.1f*v[4]))*steps)/steps;break;
+                    y=std::round(phone*steps)/steps;break;
                 }
                 case 8:{
                     float rise=std::pow(jmin(1.f,t*v[3]),v[2]);
@@ -68,7 +78,7 @@ inline void texture(Buffer& out,const Paint& r,int rate,int lead){
                     lp+=low(v[4])*(y-lp);y=lp;break;
                 }
             }
-            y*=Decibels::decibelsToGain(v[5]);
+            if(r.fx!=6)y*=Decibels::decibelsToGain(v[5]);
             out.setSample(c,start+i,x+(y-x)*v[0]*.01f*edge(i,n,rate,r.fadeMs));
         }
     }

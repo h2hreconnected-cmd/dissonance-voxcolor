@@ -33,7 +33,7 @@ struct Paint {
     float bpm=120; bool reverse=false; int mode=1; int channel=0; bool bypass=false; float fadeMs=5,amount=100;
     std::array<float,7> v{};
     Paint(int start,int end,int kind):a(start),b(end),fx(kind){
-        if(fx==0)mode=0;
+        if(fx==0||fx==4)mode=0;
         for(int i=0;i<(fx==3?7:6);i++)v[i]=float(params[fx][i].def);
     }
 };

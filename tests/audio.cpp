@@ -43,6 +43,35 @@ int main(int argc,char** argv){
     Project unity;auto u=std::make_shared<Buffer>(2,4096);
     for(int i=0;i<4096;i++){u->setSample(0,i,.13f*std::sin(i*.1f));u->setSample(1,i,.7f*std::cos(i*.07f));}
     unity.clips.push_back({u,0,0,4096});
+    // Distinguish pitch shifting, doubling and band limiting from a gain-only change.
+    for(int kind:{4,6,7}){
+        Project tone;
+        auto raw=std::make_shared<Buffer>(2,48000);
+        for(int i=0;i<48000;i++)for(int c=0;c<2;c++){
+            double t=6.283185307179586*i/48000;
+            raw->setSample(c,i,float(.12*(kind==7?std::sin(100*t)+std::sin(1000*t)+std::sin(9000*t):std::sin(220*t))));
+        }
+        tone.clips.push_back({raw,0,0,48000});
+        tone.regions.emplace_back(0,48000,kind);
+        tone.regions[0].v[0]=100;
+        Render processed(tone);
+        auto magnitude=[&](int hz){
+            double re=0,im=0;
+            for(int i=12000;i<36000;i++){
+                double phase=6.283185307179586*i*hz/48000;
+                float y=processed.wet.getSample(0,i);
+                re+=y*std::cos(phase);im+=y*std::sin(phase);
+            }
+            return std::hypot(re,im)/12000;
+        };
+        if(kind==4&&!(magnitude(440)>.025&&magnitude(440)>3*magnitude(220)))return 84;
+        if(kind==7&&!(magnitude(1000)>.05&&magnitude(100)<.25*magnitude(1000)&&magnitude(9000)<.25*magnitude(1000)))return 87;
+        if(kind==6){
+            double side=0;
+            for(int i=12000;i<36000;i++)side+=std::abs(processed.wet.getSample(0,i)-processed.wet.getSample(1,i));
+            if(!(side>240))return 86;
+        }
+    }
     // Check the interior so a fade alone cannot pass as an active effect.
     for(int kind:{2,6})for(int ms:{10,50,100,500}){
         Project shortClip;
