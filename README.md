@@ -1,8 +1,12 @@
 # DISSONANCE VOXPAINT — SPIZDIL EDITION
 
-> **ALPHA 04 · 0.4.0 — Professional UI / Stereo Paint**  
+> **ALPHA 05 · 0.5.0 — Professional UI / Stereo Paint**  
 > Промежуточная сборка для QA. Разработка продолжается.  
 > [Сборки GitHub Actions](../../actions) · [Релизы](../../releases)
+
+## ALPHA 05 — в разработке
+
+01. При обновлении обработки во время воспроизведения звук плавно переключается за 256 отсчётов. Пока пересчитывается вся дорожка.
 
 ## О плагине
 

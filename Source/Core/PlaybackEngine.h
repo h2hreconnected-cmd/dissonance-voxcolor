@@ -12,7 +12,8 @@ class PlaybackEngine {
     bool quit=false;
     std::atomic<int> revision{0},ready{0};
     CriticalSection audio;
-    std::shared_ptr<Render> current;
+    std::shared_ptr<Render> current,previous;
+    int fadeLeft=0;
     double cursor=0;
     std::array<float,5> filterState{};
 
@@ -28,12 +29,16 @@ class PlaybackEngine {
             try { result=std::make_shared<Render>(copy); } catch(...) {}
             guard.lock();
             if(version==revision){
+                std::shared_ptr<Render> retired;
                 const ScopedLock swap(audio);
+                retired.swap(previous);
                 bool reset=!current||!result||current->rate!=result->rate||
                     current->sourceLength!=copy.size();
                 if(reset){cursor=result?-result->lead:0; playing=false;}
                 else if(cursor<0) cursor=-result->lead;
                 current.swap(result);
+                fadeLeft=!reset&&(playing||sync)?256:0;
+                if(fadeLeft)previous.swap(result);
                 position=int(cursor);
                 ready=version;
             }
@@ -137,8 +142,22 @@ public:
                 auto* x=src.getReadPointer(c);
                 float sample=x[a]+float(pos-a)*(x[b]-x[a]);
                 if(out.getNumChannels()==1){auto* right=src.getReadPointer(1);sample=.5f*(sample+right[a]+float(pos-a)*(right[b]-right[a]));}
+                if(fadeLeft && previous){
+                    auto& old=dry?previous->dry:previous->wet;
+                    double u=cursor+previous->lead;
+                    if(u>=0&&u<old.getNumSamples()){
+                        auto read=[&](int ch){
+                            int j=int(u);
+                            auto* z=old.getReadPointer(ch);
+                            return z[j]+float(u-j)*(z[jmin(j+1,old.getNumSamples()-1)]-z[j]);
+                        };
+                        float before=out.getNumChannels()==1?.5f*(read(0)+read(1)):read(c);
+                        sample+=(before-sample)*(fadeLeft/256.f);
+                    }
+                }
                 out.setSample(c,i,sample);
             }
+            if(fadeLeft)--fadeLeft;
         }
         position=int(jlimit(double(-r.lead),double(n-r.lead),cursor));
     }
