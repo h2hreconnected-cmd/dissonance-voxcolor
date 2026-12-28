@@ -6,6 +6,7 @@ inline float edge(int i,int n,int rate,float ms=5){
     if(ms<=0)return 1.f;
     return jmin(1.f,float(jmin(i,n-1-i))/jmax(1,jmin(n/3,roundToInt(rate*ms*.001f))));
 }
+#include "Texture.h"
 inline void demon(Buffer& out,const Paint& r,int rate,int lead){
     int n=r.b-r.a, pad=rate/5, total=n+2*pad;
     Buffer input(2,total), shifted(2,total);
@@ -197,7 +198,8 @@ struct Render {
                 preserved.setSize(2,length);
                 for(int c=0;c<2;c++)preserved.copyFrom(c,0,wet,c,start,length);
             }
-            if(r.fx==4)octaveUp(wet,r,rate,lead);
+            if(r.fx>=5)texture(wet,r,rate,lead);
+            else if(r.fx==4)octaveUp(wet,r,rate,lead);
             else if(r.fx==3)throwvox(wet,r,rate,lead);
             else if(r.fx==2)stuffer(wet,r,rate,lead);
             else if(r.fx==1)demon(wet,r,rate,lead);

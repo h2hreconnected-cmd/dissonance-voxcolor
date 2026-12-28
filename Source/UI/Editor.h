@@ -48,7 +48,7 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         g.setColour(c);g.fillRoundedRectangle(bounds,5);
         if(card){g.setColour(Colour(0xff48434c));g.drawRoundedRectangle(bounds,5,1);
             auto name=b.getButtonText();auto accent=name.startsWith("BACKVERB")?Colour(0xffb78cf0):name.startsWith("STUFFER")?Colour(0xff64b4ff):name.startsWith("THROW")?Colour(0xffed76c8):name.startsWith("DEMON")?Colour(0xffff6577):Colour(0xff75decf);
-            g.setColour(accent.withAlpha(b.isEnabled()?1.f:.4f));g.fillRoundedRectangle(bounds.getCentreX()-bounds.getWidth()*.23f,7,bounds.getWidth()*.46f,2,1);
+            accent=b.findColour(TextButton::buttonOnColourId);g.setColour(accent.withAlpha(b.isEnabled()?1.f:.4f));g.fillRoundedRectangle(bounds.getCentreX()-bounds.getWidth()*.23f,7,bounds.getWidth()*.46f,2,1);
         }
     }
 };
@@ -64,9 +64,9 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     int savedRevision=-1; double lastAutosave=0;
     bool layers=false,select=false,gesture=false,dragging=false;
     int sizeMs=0;
-    Paint defaults[5]={{0,1,0},{0,1,1},{0,1,2},{0,1,3},{0,1,4}};
-    Colour fxColour(int k)const{return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
-    String fxName(int k)const{return k==4?"OCTAVE UP":k==3?"THROWVOX":k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
+    Paint defaults[12]={{0,1,0},{0,1,1},{0,1,2},{0,1,3},{0,1,4},{0,1,5},{0,1,6},{0,1,7},{0,1,8},{0,1,9},{0,1,10},{0,1,11}};
+    Colour fxColour(int k)const{if(k>=5)return Colour::fromHSV(.09f*(k-5)+.07f,.47f,.96f,1.f);return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
+    String fxName(int k)const{if(k>=5)return StringArray{"TAPE","DOUBLE","PHONE","RISE","FREEZE","WARP","REVERSE"}[k-5];return k==4?"OCTAVE UP":k==3?"THROWVOX":k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
     Colour violet{0xffc29bf9},red{0xffff7587},muted{0xffb3a8c7};
     Image face=ImageFileFormat::loadFrom(BinaryData::paint_png,BinaryData::paint_pngSize);
     Image horns=ImageFileFormat::loadFrom(BinaryData::horns_png,BinaryData::horns_pngSize);
@@ -153,11 +153,12 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             auto& s=knobs[i];auto& a=params[brush][i];
             s.setVisible(i<(brush==3?7:brush==1?5:6));if(i==6&&brush!=3)continue;
             s.setRange(a.lo,a.hi,a.step);s.setTextValueSuffix(a.unit);
-            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(String::fromUTF8(brush==4?std::array<const char*,6>{u8"Баланс обработки",u8"Высота голоса",u8"Форманты",u8"Расстройка голосов",u8"Ширина стерео",u8"Тембр"}[i]:brush==3?std::array<const char*,7>{u8"Баланс обработки",u8"Интервал эха",u8"Обратная связь",u8"Ширина стерео",u8"Срез низких",u8"Срез высоких",u8"Приглушение эха"}[i]:brush==2?std::array<const char*,6>{u8"Баланс обработки",u8"Деление ритма",u8"Количество повторов",u8"Затухание",u8"Длительность повтора",u8"Сглаживание"}[i]:brush==1?std::array<const char*,6>{u8"Высота",u8"Форманты",u8"Насыщение",u8"Глубина",u8"Баланс",u8"Характер"}[i]:std::array<const char*,6>{u8"Баланс",u8"Размер",u8"Затухание",u8"Предзадержка",u8"Фильтр низких",u8"Фильтр высоких"}[i]));
+            s.setDoubleClickReturnValue(true,a.def);s.setTooltip(String::fromUTF8(brush>=5?a.name:brush==4?std::array<const char*,6>{u8"Баланс обработки",u8"Высота голоса",u8"Форманты",u8"Расстройка голосов",u8"Ширина стерео",u8"Тембр"}[i]:brush==3?std::array<const char*,7>{u8"Баланс обработки",u8"Интервал эха",u8"Обратная связь",u8"Ширина стерео",u8"Срез низких",u8"Срез высоких",u8"Приглушение эха"}[i]:brush==2?std::array<const char*,6>{u8"Баланс обработки",u8"Деление ритма",u8"Количество повторов",u8"Затухание",u8"Длительность повтора",u8"Сглаживание"}[i]:brush==1?std::array<const char*,6>{u8"Высота",u8"Форманты",u8"Насыщение",u8"Глубина",u8"Баланс",u8"Характер"}[i]:std::array<const char*,6>{u8"Баланс",u8"Размер",u8"Затухание",u8"Предзадержка",u8"Фильтр низких",u8"Фильтр высоких"}[i]));
             s.setValue(r.v[i],dontSendNotification);
             s.setColour(Slider::rotarySliderFillColourId,fxColour(brush));
         }
-        btn("MODE").setVisible(true);btn("MODE").setButtonText(brush==0?StringArray{"PRE","POST","BOTH"}[r.mode]:brush==4?(r.mode?"HARMONY":"SOLO"):brush==3?StringArray{"MONO","STEREO","PING-PONG"}[r.mode]:brush==2?(r.reverse?"REVERSE":"FORWARD"):(r.v[5]?"DARK":"CLEAN"));
+        for(int k=5;k<12;k++)mark(fxName(k),brush==k);
+        btn("MODE").setVisible(brush<5);btn("MODE").setButtonText(brush==0?StringArray{"PRE","POST","BOTH"}[r.mode]:brush==4?(r.mode?"HARMONY":"SOLO"):brush==3?StringArray{"MONO","STEREO","PING-PONG"}[r.mode]:brush==2?(r.reverse?"REVERSE":"FORWARD"):(r.v[5]?"DARK":"CLEAN"));
         mark("BACKVERB",!brush);mark("DEMON",brush==1);mark("STUFFERVOX",brush==2);mark("THROWVOX",brush==3);mark("OCTAVE UP",brush==4);mark("SELECT",select);mark("PAINT",!select);
         mark("L",r.channel==1);mark("L+R",r.channel==0);mark("R",r.channel==2);
         mark("NORM",p.norm);mark("LAYERS",layers);
@@ -178,12 +179,10 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         add("LAYERS",852,24,92,[this]{layers=!layers;refresh();},"Compact / layers");
         add("SETTINGS",952,24,108,[this]{settings();});
         add("ABOUT",1068,24,92,[this]{about.setVisible(true);about.toFront(true);about.grabKeyboardFocus();});
-        StringArray names{"BACKVERB","STUFFERVOX","THROWVOX","DEMON","OCTAVE UP"};
-        for(int i=0;i<5;i++){
-            bool locked=false;
-            String id=names[i]+(locked?"  /  LOCKED":"");
-            add(id,40+i*226,70,216,[this,i]{brush=i==4?4:i==2?3:i==1?2:i==3?1:0;select=false;selected=clip=-1;refresh();},locked?"Coming in future updates":"Drag across the waveform to paint");
-            btn(id).setEnabled(!locked);btn(id).setTooltip(String::fromUTF8(locked?u8"В разработке":u8"Выбрать эффект и провести по дорожке"));
+        for(int i=0;i<12;i++){
+            auto id=fxName(i);
+            add(id,40+i*94,70,88,[this,i]{brush=i;select=false;selected=clip=-1;refresh();});
+            btn(id).setColour(TextButton::buttonOnColourId,fxColour(i));
         }
         btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
         add("CAPTURE",40,490,98,[this]{record();},"Record mixer input, press again to finish");
@@ -487,7 +486,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                 for(int i=int(p.regions.size())-1;i>=0;i--){
                     auto& r=p.regions[i];
                     if(anchor<r.a||anchor>r.b)continue;
-                    if(layers&&ev.y<282&&r.fx!=jlimit(0,4,(ev.y-177)/21))continue;
+                    if(layers&&ev.y<357&&r.fx!=jlimit(0,11,(ev.y-177)/15))continue;
                     selected=i;brush=r.fx;from=r.a;to=r.b;break;
                 }
             }
@@ -556,7 +555,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             g.setColour(c.withAlpha(.075f));g.fillRect(area(r.a-tail(r,p.rate),r.a,jmax(top,220),bottom-jmax(top,220)));g.fillRect(area(r.b,r.b+postTail(r,p.rate),jmax(top,220),bottom-jmax(top,220)));
             g.setColour(c.withAlpha(.8f));float dash[]{3,5};
             for(int x:{r.a,r.b})g.drawDashedLine(Line<float>(px(x),float(top),px(x),float(bottom)),dash,2);
-            auto bar=area(r.a,r.b,177+r.fx*(layers?21:6),layers?18:4);
+            auto bar=area(r.a,r.b,177+r.fx*(layers?15:3),layers?14:2);
             g.fillRoundedRectangle(bar,2);
             if(layers){g.setColour(Colours::black);g.drawText(String(index+1)+(" "+fxName(r.fx)),bar,Justification::centred);}
             index++;
