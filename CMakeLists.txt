@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Voxpaint VERSION 0.4.0 LANGUAGES C CXX)
+project(Voxpaint VERSION 0.5.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 include(FetchContent)
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.6 GIT_SHALLOW TRUE)
@@ -8,7 +8,7 @@ set(formats VST3)
 if(APPLE)
     list(APPEND formats AU)
 endif()
-juce_add_binary_data(Brand SOURCES assets/wordmark.png)
+juce_add_binary_data(Brand SOURCES assets/wordmark.png assets/paint.png assets/horns.png)
 juce_add_plugin(Voxpaint COMPANY_NAME DISSONANCE BUNDLE_ID com.dissonance.voxpaint
     PLUGIN_MANUFACTURER_CODE Dssn PLUGIN_CODE Vxpt FORMATS ${formats}
     PRODUCT_NAME "DISSONANCE VOXPAINT")

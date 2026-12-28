@@ -68,6 +68,38 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     Colour fxColour(int k)const{return k==4?Colour(0xff75decf):k==3?Colour(0xffed76c8):k==2?Colour(0xff64b4ff):k==1?red:violet;}
     String fxName(int k)const{return k==4?"OCTAVE UP":k==3?"THROWVOX":k==2?"STUFFERVOX":k==1?"DEMON":"BACKVERB";}
     Colour violet{0xffc29bf9},red{0xffff7587},muted{0xffb3a8c7};
+    Image face=ImageFileFormat::loadFrom(BinaryData::paint_png,BinaryData::paint_pngSize);
+    Image horns=ImageFileFormat::loadFrom(BinaryData::horns_png,BinaryData::horns_pngSize);
+    bool animate=true;
+    std::array<std::optional<Paint>,12> savedBrush;
+    void preview(Graphics& g){
+        auto& r=fx();
+        bool enabled=e.power&&!e.dry&&!r.bypass&&p.masterMix>0&&r.amount>0;
+        float mix=enabled?r.v[brush==1?4:0]*.0001f*r.amount:0;
+        float loud=animate?jmin(1.f,jmax(level[0],level[1])):0;
+        double beat=e.bpm>0?e.bpm.load():r.bpm;
+        float phase=animate?float(std::fmod(Time::getMillisecondCounterHiRes()*beat/60000.,1.)):0;
+        auto ink=enabled?fxColour(brush):muted;
+        Graphics::ScopedSaveState save(g);
+        g.reduceClipRegion(42,578,98,60);
+        g.setImageResamplingQuality(Graphics::lowResamplingQuality);
+        g.setOpacity(enabled?1.f:.46f);
+        g.drawImage(brush==1?horns:face,42,580,98,55,0,0,256,144);
+        g.setColour(ink.withAlpha(.6f*mix*loud));
+        for(int x:{90,102})g.fillEllipse(float(x-3),604.f,6.f,4.f);
+        for(int i=0;i<4;i++){
+            float t=std::fmod(phase+i*.25f,1.f);
+            g.setColour(ink.withAlpha((1-t)*mix));
+            g.fillRect(112.f+6*t+std::sin(t*9)*3,624.f-39*t,3.f,3.f);
+        }
+        g.setColour(ink);
+        for(int k=0;k<6;k++){
+            auto& spec=params[brush][k];
+            float value=float((r.v[k]-spec.lo)/(spec.hi-spec.lo));
+            float height=2+value*14+mix*loud*8;
+            g.fillRect(43.f+k*3,635-height,2.f,height);
+        }
+    }
     Image logo=ImageFileFormat::loadFrom(BinaryData::wordmark_png,BinaryData::wordmark_pngSize);
     std::map<String,std::unique_ptr<TextButton>> buttons;
     std::array<Slider,7> knobs;
@@ -101,7 +133,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     }
     void cancelDrag(){
         pending=File{};
-        btn("DRAG OUT").setButtonText("DRAG OUT");
+        btn("DRAG OUT").setButtonText("TO DAW");
     }
     void publish(){
         cancelDrag();
@@ -202,7 +234,27 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             fx().amount=fx().amount<=0?100:fx().amount-25;
             if(selected>=0)publish();else refresh();
         });
-        add("MODE",68,642,134,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==0||brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
+        add("ANIM",42,642,65,[this]{animate=!animate;mark("ANIM",animate);});
+        mark("ANIM",true);
+        add("PRESET",140,616,94,[this]{
+            PopupMenu menu;
+            menu.addItem(1,"Save brush",true);
+            menu.addItem(2,"Recall brush",savedBrush[brush].has_value());
+            menu.addItem(3,"Reset parameters");
+            menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&btn("PRESET")),
+                [safe=SafePointer<Panel>(this),kind=brush](int id){
+                    if(!safe||!id||safe->brush!=kind)return;
+                    auto& slot=safe->savedBrush[kind];
+                    auto& target=safe->fx();
+                    if(id==1){slot=target;return;}
+                    if(safe->selected>=0)safe->checkpoint();
+                    auto source=id==2?slot.value_or(target):Paint(0,1,kind);
+                    target.v=source.v;target.mode=source.mode;target.reverse=source.reverse;
+                    target.fadeMs=source.fadeMs;target.amount=source.amount;
+                    if(safe->selected>=0)safe->publish();else safe->refresh();
+                });
+        });
+        add("MODE",110,646,124,[this]{if(selected>=0)checkpoint();if(brush==4)fx().mode=1-fx().mode;else if(brush==0||brush==3)fx().mode=(fx().mode+1)%3;else if(brush==2)fx().reverse=!fx().reverse;else fx().v[5]=fx().v[5]?0:1;publish();});
         for(int i=0;i<7;i++){
             auto& s=knobs[i];addAndMakeVisible(s);s.setBounds(242+130*i,608,124,96);
             s.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s.setTextBoxStyle(Slider::TextBoxBelow,false,104,21);
@@ -215,7 +267,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                 if(selected>=0){cancelDrag();e.submit(p);version=e.version();btn("UNDO").setEnabled(true);btn("REDO").setEnabled(false);}
             };
         }
-        btn("DRAG OUT").addMouseListener(this,false);
+        cancelDrag();btn("DRAG OUT").addMouseListener(this,false);
         addChildComponent(about);about.setBounds(getLocalBounds());about.setVisible(!proc.family.activated);
         refresh();startTimerHz(60);
     }
@@ -450,7 +502,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
     void mouseDrag(const MouseEvent& ev)override{
         if(ev.eventComponent==&btn("DRAG OUT")&&pending.existsAsFile()&&ev.getDistanceFromDragStart()>5){
             StringArray paths{pending.getFullPathName()};pending=File{};
-            btn("DRAG OUT").setButtonText("DRAG OUT");
+            btn("DRAG OUT").setButtonText("TO DAW");
             DragAndDropContainer::performExternalDragDropOfFiles(paths,false,this);return;
         }
         if(miniDrag){
@@ -488,7 +540,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         };
         g.drawImage(logo,Rectangle<float>(13,0,234,76));
         g.setColour(violet);text("VOXPAINT",220,13,165,25);text("S P I Z D I L   E D I T I O N",220,36,165,10);
-        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A04",368,24,68,12);
+        text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A05",368,24,68,12);
         g.setColour(Colour(0xff19191e));g.fillRoundedRectangle(wave.toFloat(),6);
         for(int i=0;i<=8;i++){
             int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,147,80,10);
@@ -589,8 +641,8 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             g.setColour(muted);g.setFont(9.f);g.drawText(c?"R":"L",770,531+c*12,12,15,Justification::centred);
         }
         g.setColour(Colour(0xff101014));g.fillRoundedRectangle(40,575,1120,136,8);
-        g.setColour(fxColour(brush));text(fxName(brush),45,590,180,20);
-        text(selected>=0?"REGION "+String(selected+1):"NEW BRUSH",45,615,180,12);
+        g.setColour(fxColour(brush));preview(g);text(fxName(brush),140,580,94,14);
+        text(selected>=0?"REGION "+String(selected+1):"NEW BRUSH",140,600,94,11);
         for(int i=0;i<(brush==3?7:brush==1?5:6);i++)text(params[brush][i].name,242+130*i,581,124,13);
     }
 };
