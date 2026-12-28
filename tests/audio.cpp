@@ -43,7 +43,31 @@ int main(int argc,char** argv){
     Project unity;auto u=std::make_shared<Buffer>(2,4096);
     for(int i=0;i<4096;i++){u->setSample(0,i,.13f*std::sin(i*.1f));u->setSample(1,i,.7f*std::cos(i*.07f));}
     unity.clips.push_back({u,0,0,4096});
-    for(int fx=0;fx<5;fx++){unity.regions.emplace_back(0,4096,fx);unity.regions.back().v[fx==1?4:0]=0;}
+    for(int kind=5;kind<12;kind++){
+        Project trial=unity;
+        trial.regions.emplace_back(128,3968,kind);
+        auto& stroke=trial.regions.back();
+        stroke.channel=1;
+        Render full(trial);
+        stroke.amount=50;
+        Render half(trial);
+        bool changed=false;
+        for(int i=0;i<4096;i++){
+            float x=u->getSample(0,i),y=full.wet.getSample(0,i);
+            if(!std::isfinite(y)||!std::isfinite(half.wet.getSample(0,i)))return 60;
+            if(half.wet.getSample(1,i)!=u->getSample(1,i))return 61;
+            if((i<128||i>=3968)&&x!=y)return 62;
+            if(std::abs(half.wet.getSample(0,i)-.5f*(x+y))>1.e-5f)return 63;
+            changed|=std::abs(x-y)>1.e-4f;
+        }
+        if(!changed)return 64;
+        MemoryOutputStream bytes;trial.write(bytes);
+        MemoryInputStream input(bytes.getData(),bytes.getDataSize(),false);
+        auto readBack=Project::read(input);
+        if(!readBack||readBack->regions.size()!=1||readBack->regions[0].fx!=kind||
+           readBack->regions[0].channel!=1||readBack->regions[0].amount!=50)return 65;
+    }
+    for(int fx=0;fx<12;fx++){unity.regions.emplace_back(0,4096,fx);unity.regions.back().v[fx==1?4:0]=0;}
     Render exact(unity);
     if(exact.lead||exact.post||exact.wet.getNumSamples()!=4096)return 31;
     for(int c=0;c<2;c++)for(int i=0;i<4096;i++)if(exact.wet.getSample(c,i)!=u->getSample(c,i))return 32;
