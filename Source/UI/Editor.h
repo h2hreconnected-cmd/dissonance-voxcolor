@@ -23,15 +23,58 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         active.addCentredArc(cx,cy,r,r,0,start,start+pos*(end-start),true);
         g.setColour(Colour(0xff453b50));g.strokePath(track,PathStrokeType(2.f));
         g.setColour(accent);g.strokePath(active,PathStrokeType(2.f));
-        g.setColour(Colour(0xff25252b));g.fillEllipse(cx-r+5,cy-r+5,2*r-10,2*r-10);
+        g.setColour(accent.withAlpha(.13f));g.strokePath(active,PathStrokeType(5.f));
+        auto rim=Rectangle<float>(cx-r+4,cy-r+4,2*r-8,2*r-8);
+        g.setColour(Colour(0xff050507));g.fillEllipse(rim.translated(0,2));
+        g.setGradientFill(ColourGradient(Colour(0xff38373c),cx,cy-r,Colour(0xff151519),cx,cy+r,false));
+        g.fillEllipse(rim);g.setColour(Colour(0xff08080b));g.drawEllipse(rim,1.5f);
+        g.setColour(Colours::white.withAlpha(.09f));g.drawEllipse(rim.reduced(2),1.f);
         float a=start+pos*(end-start);
         g.setColour(Colours::white);g.drawLine(cx+std::sin(a)*(r-14),cy-std::cos(a)*(r-14),cx+std::sin(a)*(r-7),cy-std::cos(a)*(r-7),1.5f);
     }
+    static Colour keyColour(const String& id){
+        if(id=="PLAY")return Colour(0xff89f5ab);
+        if(id=="PAUSE")return Colour(0xffffcc65);
+        if(id=="CAPTURE")return Colour(0xffff526c);
+        if(id=="SYNC")return Colour(0xff7aceff);
+        return Colour(0xffc7a6fa);
+    }
+    static void drawGlyph(Graphics& g,int kind,int x,int y){
+        // Nine columns, seven rows. Bits are painted at twice the design pixel size.
+        static constexpr unsigned rows[12][7]={
+            {124,130,313,68,146,40,16}, // reflected waves
+            {257,387,238,254,84,56,16}, // horns
+            {24,24,219,219,219,195,195},
+            {4,34,17,273,17,34,4},
+            {16,56,146,471,146,146,146},
+            {511,257,365,257,381,325,511},
+            {238,273,273,273,170,170,238},
+            {384,448,192,96,55,31,14},
+            {1,1,5,5,21,85,341},
+            {146,84,56,511,56,84,146},
+            {0,96,144,273,10,4,0},
+            {17,51,119,255,119,51,17}
+        };
+        for(int j=0;j<7;j++)for(int i=0;i<9;i++)
+            if(rows[kind][j]&(256u>>i))g.fillRect(x+2*i,y+2*j,2,2);
+    }
     void drawButtonText(Graphics& g,TextButton& b,bool hover,bool down) override {
         auto id=b.getButtonText();
+        Graphics::ScopedSaveState save(g);
+        if(down)g.addTransform(AffineTransform::translation(0,1));
+        if(b.getHeight()>40)for(int i=0;i<12;i++){
+            if(id!=effectTitle(i))continue;
+            g.setColour(effectInk(i));
+            drawGlyph(g,i,b.getWidth()/2-9,9);
+            g.setColour(b.getToggleState()?effectInk(i).brighter(.3f):Colour(0xfff5f4fa));
+            g.setFont(12.f);
+            g.drawFittedText(id,3,23,b.getWidth()-6,17,Justification::centred,1);
+            return;
+        }
         auto bounds=b.getLocalBounds().toFloat();
         g.setColour(Colours::white.withAlpha(b.isEnabled()?0.92f:0.35f));
         Path p;
+        if(id=="PLAY"||id=="PAUSE")g.setColour(keyColour(id).withAlpha(b.isEnabled()?1.f:.35f));
         if(id=="PLAY"){p.startNewSubPath(8,5);p.lineTo(19,12);p.lineTo(8,19);p.closeSubPath();}
         else if(id=="PAUSE"){p.addRectangle(7,5,3,14);p.addRectangle(14,5,3,14);}
         else if(id=="STOP"){p.addRectangle(6,6,12,12);}
@@ -53,13 +96,25 @@ struct DissonanceLookAndFeel final : juce::LookAndFeel_V4 {
         if(id=="PLAY"||id=="PAUSE"||id=="STOP"||id=="CAPTURE")g.fillPath(p);else g.strokePath(p,PathStrokeType(1.6f));
     }
     void drawButtonBackground(Graphics& g,Button& b,const Colour&,bool hover,bool down) override {
-        auto bounds=b.getLocalBounds().toFloat().reduced(1);
-        bool card=b.getHeight()>40;
-        auto c=b.getToggleState()&&card?b.findColour(TextButton::buttonOnColourId).darker(1.6f):b.getToggleState()?Colour(0xff35303d):card?Colour(0xff252529):Colour(0xff151518);
-        if(hover||down)c=c.brighter(down?.2f:.1f);
-        g.setColour(c);g.fillRoundedRectangle(bounds,5);
-        if(card){g.setColour(Colour(0xff48434c));g.drawRoundedRectangle(bounds,5,1);
-            auto accent=b.findColour(TextButton::buttonOnColourId);g.setColour(accent.withAlpha(b.isEnabled()?1.f:.4f));g.fillRoundedRectangle(bounds.getCentreX()-bounds.getWidth()*.23f,7,bounds.getWidth()*.46f,2,1);
+        auto bounds=b.getLocalBounds().toFloat().reduced(1.5f);
+        bool card=b.getHeight()>40,on=b.getToggleState();
+        auto accent=card?b.findColour(TextButton::buttonOnColourId):keyColour(b.getButtonText());
+        float t=on?.29f:hover&&b.isEnabled()?.09f:0.f;
+        auto top=Colour(0xff303035).interpolatedWith(accent,t);
+        auto bottom=Colour(0xff141418).interpolatedWith(accent,t*.6f);
+        if(!b.isEnabled()){top=Colour(0xff1a1a1f);bottom=Colour(0xff121215);}
+        if(down)std::swap(top,bottom);
+        g.setColour(Colours::black);g.fillRoundedRectangle(bounds.translated(0,1.5f),5);
+        g.setGradientFill(ColourGradient(top,0,bounds.getY(),bottom,0,bounds.getBottom(),false));
+        g.fillRoundedRectangle(bounds,5);
+        g.setColour(on?accent.withAlpha(card?.95f:.55f):Colours::white.withAlpha(hover?.25f:.09f));
+        g.drawRoundedRectangle(bounds,5,on&&card?1.6f:1.f);
+        g.setColour(Colours::white.withAlpha(down?.03f:.12f));
+        g.drawHorizontalLine(3,6.f,bounds.getRight()-5);
+        if(card){
+            if(on){g.setColour(accent.withAlpha(.14f));g.drawRoundedRectangle(bounds.reduced(2),4,3);}
+            g.setColour(accent);
+            g.fillRoundedRectangle(bounds.getCentreX()-18,4,36,2,1);
         }
     }
 };
@@ -236,7 +291,7 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                 brush=i;refresh();},effectDescription(i));
             btn(id).setColour(TextButton::buttonOnColourId,fxColour(i));
         }
-        btn("DEMON").setColour(TextButton::buttonOnColourId,Colour(0xff97384c));
+
         add("CAPTURE",40,490,98,[this]{record();},"Record mixer input, press again to finish");
         add("PLAY",144,490,70,[this]{if(!e.recording&&!e.busy()){e.sync=false;e.play();}});
         add("PAUSE",220,490,75,[this]{e.playing=false;e.sync=false;});
@@ -632,7 +687,10 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         g.drawImage(logo,Rectangle<float>(13,0,234,76));
         g.setColour(violet);text("VOXPAINT",220,13,165,25);text("S P I Z D I L   E D I T I O N",220,36,165,10);
         text(e.bpm>0?String(e.bpm.load(),0)+" BPM":"A05",368,24,68,12);
-        g.setColour(Colour(0xff19191e));g.fillRoundedRectangle(wave.toFloat(),6);
+        g.setColour(Colour(0xff141419));g.fillRoundedRectangle(wave.toFloat(),6);
+        g.setColour(Colours::white.withAlpha(.025f));
+        for(int x=50;x<1160;x+=10)g.drawVerticalLine(x,175,414);
+        for(int y=186;y<414;y+=10)g.drawHorizontalLine(y,40,1160);
         for(int i=0;i<=8;i++){
             int x=40+140*i;g.setColour(muted);text(String(double(at(x))/p.rate,2)+" s",x-40,147,80,10);
             g.setColour(Colour(0xff322840));g.drawVerticalLine(x,174,454);
@@ -651,10 +709,13 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             if(index==selected)g.drawRect(area(r.a,r.b,top,bottom-top),1.5f);
             if(!layers&&bar.getWidth()>58){
                 auto label=area(r.a,r.b,top+8,18).reduced(4,0);
+                label=label.withSizeKeepingCentre(jmin(label.getWidth(),128.f),18.f);
+                g.setColour(Colour(0xf0111117));g.fillRoundedRectangle(label,4);
+                g.setColour(c);g.drawRoundedRectangle(label,4,1);
                 g.setFont(12.f);
                 String caption=fxName(r.fx);
                 if(bar.getWidth()>130)caption+=r.bypass?String("  OFF"):String("   ")+String(int(r.v[r.fx==1?4:0]))+"%";
-                g.drawFittedText(caption,label.toNearestInt(),Justification::centredLeft,1);
+                g.drawFittedText(caption,label.reduced(3,0).toNearestInt(),Justification::centred,1);
             }
             g.fillRoundedRectangle(bar,2);
             if(layers){g.setColour(Colours::black);g.drawText(String(index+1)+(" "+fxName(r.fx)),bar,Justification::centred);}
@@ -682,6 +743,10 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
                     }
                 }
                 auto draw=[&](Colour tint){
+                    g.setColour(tint.withAlpha(.13f));
+                    g.strokePath(contours[0],PathStrokeType(4.f));
+                    g.setColour(tint.withAlpha(.24f));
+                    g.strokePath(contours[5],PathStrokeType(3.f));
                     for(auto& line:contours){
                         g.setColour(tint.withAlpha(.76f));
                         g.strokePath(line,PathStrokeType(1.f));
@@ -718,12 +783,36 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
             g.setColour((!select?(fxColour(brush)):Colours::white).withAlpha(.18f));
             g.fillRect(anchor>=0?area(jmin(anchor,tip),jmax(anchor,tip),174,240):area(from,to,174,240));
         }
-        g.setColour(Colours::white);g.drawVerticalLine(int(px(e.position)),174,454);g.restoreState();
+        g.setColour(Colours::white);g.drawVerticalLine(int(px(e.position)),174,454);
+        if(p.size()){
+            float cursorX=px(e.position);
+            Path marker;marker.addTriangle(cursorX-6,174,cursorX+6,174,cursorX,181);
+            g.fillPath(marker);
+        }
+        g.restoreState();
         g.setColour(Colour(0xff191423));g.fillRoundedRectangle(mini.toFloat(),5);
         if(view&&!view->peaks.empty()){
-            Path overview;
-            for(int i=0;i<1120;i+=2){int bin=jlimit(0,int(view->peaks.size())-1,int(double(i)*view->peaks.size()/1120));float y=469-10*jlimit(0.f,1.f,view->peaks[bin]);if(i==0)overview.startNewSubPath(40.f,y);else overview.lineTo(40.f+i,y);}
-            g.setColour(violet.withAlpha(.65f));g.strokePath(overview,PathStrokeType(1.f));
+            // Colour the overview in project time, independently of zoom and pan.
+            std::array<int,1120> colours;
+            colours.fill(-1);
+            for(const auto& region:p.regions){
+                if(region.bypass)continue;
+                int left=jlimit(0,1120,int(1120.*(region.a+lead())/total()));
+                int right=jlimit(left,1120,roundToInt(1120.*(region.b+lead())/total()));
+                std::fill(colours.begin()+left,colours.begin()+right,region.fx);
+            }
+            int previous=-2;
+            for(int i=0;i<1120;i++){
+                if(previous!=colours[i]){
+                    previous=colours[i];
+                    g.setColour((previous<0?violet:fxColour(previous)).withAlpha(.84f));
+                }
+                int lo=int(i*view->peaks.size()/1120);
+                int hi=int((i+1)*view->peaks.size()/1120);
+                float peak=*std::max_element(view->peaks.begin()+lo,view->peaks.begin()+hi);
+                float h=.5f+10*std::sqrt(jlimit(0.f,1.f,peak));
+                g.drawVerticalLine(40+i,469-h,469+h);
+            }
         }
         Rectangle<float> viewport(40+1120.f*pan/total(),457,1120.f*span()/total(),24);
         g.setColour(violet.withAlpha(.15f));g.fillRoundedRectangle(viewport,4);
@@ -736,10 +825,16 @@ struct Panel final:juce::Component,FileDragAndDropTarget,private Timer {
         for(int i=0;i<3;i++)text(StringArray{"INPUT","MASTER MIX","OUTPUT"}[i],300+i*155,514,95,10);
         for(int c=0;c<2;c++){float db=Decibels::gainToDecibels(level[c],-60.f);float w=150*jlimit(0.f,1.f,(db+60)/60);
             g.setColour(Colour(0xff28252e));g.fillRect(785,535+c*12,150,7);
-            g.setColour(level[c]>=1?red:Colour(0xff75decf));g.fillRect(785.f,535.f+c*12,w,7.f);
+            for(int i=0;i<30;i++){
+                Colour segment=i>=28?red:i>=22?Colour(0xffffd875):Colour(0xff89f5ab);
+                g.setColour(segment.withAlpha(w>i*5?1.f:.08f));
+                g.fillRect(785+i*5,535+c*12,4,7);
+            }
             g.setColour(muted);g.setFont(9.f);g.drawText(c?"R":"L",770,531+c*12,12,15,Justification::centred);
         }
-        g.setColour(Colour(0xff101014));g.fillRoundedRectangle(40,575,1120,136,8);
+        g.setGradientFill(ColourGradient(Colour(0xff1a191e),40,575,Colour(0xff101014),40,711,false));
+        g.fillRoundedRectangle(40,575,1120,136,8);
+        g.setColour(Colours::white.withAlpha(.11f));g.drawRoundedRectangle(40,575,1120,136,8,1);
         g.setColour(fxColour(brush));preview(g);text(fxName(brush),140,580,94,14);
         g.setColour(selected>=0?Colours::white:muted);
         text(selected>=0?"EDIT #"+String(selected+1):"NEW BRUSH",140,595,94,12);
